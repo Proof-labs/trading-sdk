@@ -236,6 +236,7 @@ export enum ExecErrorCode {
   /** A `ResolveEvent` for an event no `MarketOracle` rule decides: it
    *  settles only through the admin quorum's `SettleEvent` or `VoidEvent`. */
   EventSettlesByQuorum = 159,
+  OrderBelowMinSize = 160,
   InternalError = 255,
 }
 
@@ -811,6 +812,11 @@ const TABLE: Record<number, ExecErrorInfo> = {
     name: "EventSettlesByQuorum",
     description:
       "ResolveEvent for an event no MarketOracle rule decides. Settle it through the admin quorum's SettleEvent or VoidEvent.",
+  },
+  160: {
+    name: "OrderBelowMinSize",
+    description:
+      "Order quantity is below the market minimum order size; a smaller order must close its position or leave at least the minimum.",
   },
   255: { name: "InternalError", description: "unexpected runtime failure" },
 };

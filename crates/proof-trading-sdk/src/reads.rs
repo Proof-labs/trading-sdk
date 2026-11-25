@@ -38,7 +38,7 @@ const FEE_TIER: Shape = Shape::Record {
 /// `funding_interest_rate`), all `#[serde(default)]`, so pre-12 rows still
 /// decode with the defaults.
 pub const MARKET_CONFIG: Shape = Shape::Record {
-    width: 27,
+    width: 28,
     nested: &[(13, Shape::List(&FEE_TIER))],
 };
 const ATTACHED_CONDITIONAL: Shape = Shape::Record {

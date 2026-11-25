@@ -202,10 +202,11 @@ fn appended(value: &Value) -> Value {
 #[test]
 fn a_market_list_with_appended_fields_decodes_as_the_pinned_rows() {
     let mut row = value(MARKET);
-    // Pin the current wire-13 tail fields before testing future appended data.
+    // Pin the current tail fields before testing future appended data.
     fields(&mut row)[24] = Value::from(1_000_000_000u64);
     fields(&mut row)[25] = Value::from(10);
     fields(&mut row)[26] = Value::from(-12_500);
+    fields(&mut row).push(Value::from(3));
     fields(&mut row)[13] = Value::Array(vec![Value::Array(vec![
         Value::from(0),
         Value::from(-7),
@@ -223,6 +224,7 @@ fn a_market_list_with_appended_fields_decodes_as_the_pinned_rows() {
     assert_eq!(decoded[0].impact_notional, 1_000_000_000);
     assert_eq!(decoded[0].funding_dead_band_bps.unwrap().0, 10);
     assert_eq!(decoded[0].funding_interest_rate.unwrap().0, -12_500);
+    assert_eq!(decoded[0].min_order_lots.unwrap().0, 3);
     assert_eq!(
         rmp_serde::to_vec(&decoded).unwrap(),
         rmp_serde::to_vec(&expected).unwrap()
@@ -341,7 +343,7 @@ fn a_market_listing_keeps_the_rows_it_decodes_and_reports_the_rest() {
             rmp_serde::to_vec(&expected).unwrap()
         );
     }
-    assert_eq!(decoded.row_field_counts, vec![27, 28]);
+    assert_eq!(decoded.row_field_counts, vec![27, 29]);
     let refused: Vec<(u32, u32, u32)> = decoded
         .refused_rows
         .iter()

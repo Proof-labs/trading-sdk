@@ -9,6 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **TypeScript:** the quorum `UpdateMarketFees` change carries `minOrderLots`,
+  a market's minimum order size in lots (DEC-137); the markets snapshot view
+  carries `minOrderLots`, and engine code 160 `OrderBelowMinSize` joins the
+  error table. Breaking on the wire: the settings change gains a trailing
+  field.
 - **TypeScript:** `ExchangeClient.queryHoldingSteps(owners, filters)` reads
   an account's holdings at fixed steps from the bucketed position read
   (`GET /v1/history/positions/{owner}?interval=…&transitions=true`) in one
