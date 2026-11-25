@@ -11,8 +11,8 @@ import proof_trading_sdk as pts
 GOLDEN_V3 = "5176d48959040cd454aa6b09b4a9a985be3785e68c80594c636bda319d0529ad"
 GOLDEN_V4 = "2aba9bf7ac376e0c62a70752196a642b8761e2fee24ce04b1a5e8459c6b55076"
 # Admin-actions v2 (engine's ``admin_proposal_content_hash_v2_golden_vectors``)
-GOLDEN_ATTACH = "2fd9a46ef0aa4ba0c6b9f60afd63a11a0cbe54308b616a71524bb370a9651fae"
-GOLDEN_BATCH = "60eee21da86f9a16a0f26f105447e135ef2301d0cc03ff3dc4470350ce653a56"
+GOLDEN_ATTACH = "7b03ab2bbeeae9e756fb1e3cdf5996872afec27472a634c0574c93b4339bceef"
+GOLDEN_BATCH = "8aa931ca2c0481dcfe9fd8e68cc27ba55aed926218e6934b68eea7a672f22c8e"
 # The one admin action that is NOT a map: a fieldless unit variant, whose
 # canonical bytes are the bare fixstr "UnpauseBridge". exchange-core has no
 # frozen content-hash vector for this arm yet, so the value comes from the

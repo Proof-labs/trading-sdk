@@ -14,6 +14,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   carries `minOrderLots`, and engine code 160 `OrderBelowMinSize` joins the
   error table. Breaking on the wire: the settings change gains a trailing
   field.
+- **TypeScript:** `AttachConditional.maxPositionSize` caps both conditional
+  books at creation; omitted, they take the underlying's cap. The attachment
+  encodes a trailing field, so its admin proposal content hash changes.
 - **TypeScript:** `ExchangeClient.queryHoldingSteps(owners, filters)` reads
   an account's holdings at fixed steps from the bucketed position read
   (`GET /v1/history/positions/{owner}?interval=…&transitions=true`) in one

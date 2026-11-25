@@ -384,6 +384,8 @@ describe("decodeAdminAction", () => {
         maxOpenInterest: 0n,
         // The wire-12 tail, at its serde default in the frozen bytes.
         impactNotional: 1_000_000_000n,
+        // The frozen bytes predate the cap: it decodes as unset.
+        maxPositionSize: null,
       },
     });
   });

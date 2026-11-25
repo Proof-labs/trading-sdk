@@ -125,7 +125,7 @@ describe("adminProposalContentHash (engine golden vectors)", () => {
       action: engineV2Attach(),
     });
     expect(bytesToHex(hash)).toBe(
-      "2fd9a46ef0aa4ba0c6b9f60afd63a11a0cbe54308b616a71524bb370a9651fae",
+      "7b03ab2bbeeae9e756fb1e3cdf5996872afec27472a634c0574c93b4339bceef",
     );
   });
 
@@ -137,7 +137,7 @@ describe("adminProposalContentHash (engine golden vectors)", () => {
       action: engineV2Batch(),
     });
     expect(bytesToHex(hash)).toBe(
-      "60eee21da86f9a16a0f26f105447e135ef2301d0cc03ff3dc4470350ce653a56",
+      "8aa931ca2c0481dcfe9fd8e68cc27ba55aed926218e6934b68eea7a672f22c8e",
     );
   });
 
