@@ -41,7 +41,7 @@ describe("ExchangeClient governance reads (W30-11)", () => {
     globalThis.fetch = originalFetch;
   });
 
-  it("queryAuthorities routes through the gateway and decodes all six sets", async () => {
+  it("queryAuthorities routes through the gateway and decodes the three live sets", async () => {
     // Captured from devnet on 2026-09-28: relayer and oracle each hold one
     // signer; the other four sets are empty.
     stubFetch(
@@ -56,13 +56,7 @@ describe("ExchangeClient governance reads (W30-11)", () => {
       "6601e832953d30318b7d1f36386a241b59b7d2d7",
     ]);
     expect(got.custody).toEqual([]);
-    expect(got.marketParams).toEqual([]);
-    expect(Object.keys(got).sort()).toEqual([
-      "custody",
-      "marketParams",
-      "oracle",
-      "relayer",
-    ]);
+    expect(Object.keys(got).sort()).toEqual(["custody", "oracle", "relayer"]);
   });
 
   it("queryAuthorities fails closed on a snapshot that is not six sets", async () => {
@@ -137,7 +131,6 @@ describe("ExchangeClient governance reads (W30-11)", () => {
           500,
           7,
           3,
-          new Array(20).fill(0),
           3_600_000n,
           800,
           9,
@@ -170,10 +163,12 @@ describe("ExchangeClient governance reads (W30-11)", () => {
     expect(page.nextCursor).toBe(99n);
   });
 
-  it("queryProposals fails closed on a proposal it cannot decode", async () => {
-    // A page carrying an operation this build does not know must throw
-    // rather than hand back a half-rendered proposal: an approval is a
-    // commitment to specific bytes, so "mostly decoded" is not a safe state.
+  it("queryProposals reads an operation it cannot decode as a null action", async () => {
+    // A page carrying an operation this build cannot read keeps the proposal
+    // with `action: null`, as the engine reports one, so one old or unknown
+    // proposal does not hide the page. It stays fail-closed for approval:
+    // `ApproveAdminAction` needs a typed `action`, so a null action cannot be
+    // rendered or approved as though it were decoded.
     const proposal = [
       1n,
       "Pending",
@@ -192,9 +187,10 @@ describe("ExchangeClient governance reads (W30-11)", () => {
       new Array(32).fill(0),
     ];
     stubFetch(toB64(encoder.encode([[proposal], null]) as Uint8Array));
-    await expect(makeClient().queryProposals()).rejects.toThrow(
-      /proposal\[0\]\.action: unknown variant `DelistMarket`/,
-    );
+    const page = await makeClient().queryProposals();
+    expect(page.proposals).toHaveLength(1);
+    expect(page.proposals[0].action).toBeNull();
+    expect(page.proposals[0].actionTag).toBe(9);
   });
 
   it("queryProposals decodes a nil cursor as null and omits empty query params", async () => {
