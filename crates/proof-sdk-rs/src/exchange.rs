@@ -385,7 +385,7 @@ fn status(outcome: SubmissionOutcome<PreAdmissionRefusal>) -> TxStatus {
 ///   [`SignedTx`]: reconcile its hash with [`Self::wait_for_receipt`], or
 ///   resend the same bytes; never sign the action again while it may still
 ///   land. An order, cancel or position trigger can't once a block timed past
-///   its nonce plus 1 minute commits without it.
+///   its nonce plus 2 minutes commits without it.
 /// - [`Error::OrderResultUnreadable`] means it executed but its order results
 ///   did not read: reconcile its hash, never sign it again. Any other `Err`
 ///   means nothing executed.
@@ -589,7 +589,7 @@ impl ExchangeClient {
     /// `tx.hash` up with [`Self::wait_for_receipt`], or resend the same `tx`
     /// (same nonce, so it executes at most once). Signing the action again
     /// risks executing it twice, unless it is an order, cancel or position
-    /// trigger and a block timed past its nonce plus 1 minute committed without
+    /// trigger and a block timed past its nonce plus 2 minutes committed without
     /// the first: then the first can no longer land, and resending it does
     /// nothing.
     /// [`Error::OrderResultUnreadable`] means it

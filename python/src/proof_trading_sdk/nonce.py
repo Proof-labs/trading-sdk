@@ -20,9 +20,10 @@ class NonceAllocator:
     recent set full and ``nonce <= oldest``   ``InvalidNonce`` (21)
     ========================================  ============================
 
-    Orders, cancels and position triggers are too old after 1 minute, not
-    2 days. All four map to code 21. A rejected nonce is not burned; a
-    transaction that fails after its nonce is accepted still burns it.
+    Orders, cancels and position triggers are too old after 2 minutes, not
+    2 days, and too far ahead after 1 minute, not 1 day. All four map to
+    code 21. A rejected nonce is not burned; a transaction that fails after
+    its nonce is accepted still burns it.
 
     Allocation algorithm::
 

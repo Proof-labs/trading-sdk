@@ -103,7 +103,7 @@ class SubmissionPending(ProofTradingSdkError):
     request was admitted at all. The transaction may still commit, so the caller must
     reconcile by ``tx_hash`` — re-submitting an order that is still in flight
     risks a double fill. An order, cancel or position trigger can no longer
-    land once a block timed past its nonce plus 1 minute commits without it,
+    land once a block timed past its nonce plus 2 minutes commits without it,
     so only then is signing a replacement safe.
 
     Attributes:
