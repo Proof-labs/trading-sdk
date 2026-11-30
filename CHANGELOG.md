@@ -9,6 +9,46 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
+  `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
+  `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is
+  not a map keyed by field name, or a name that is not a string (a status
+  sent as the integer 0, for example), refuses the whole read.
+
+### Changed
+
+- **Breaking (Rust, `proof-sdk-rs`):** `PredictionSettled` and `ConditionMet`
+  gain `fund_charged`, the part of the settlement loss the pool's insurance
+  fund paid for the owner; 0 when the engine did not report it, as on blocks
+  before proof-wire 14. A struct literal of either type needs the field.
+- **Breaking (Python):** a transaction the engine refused is returned with its
+  non-zero `code` instead of raising `EngineError`, as in TypeScript and Rust.
+- **Breaking (Rust):** `UnfilledReason` is the SDK's own open enum,
+  `Known(<wire reason>)` or `Other(String)`, so a reason newer than the SDK
+  still reads. `PlacementOutcome` and `OrderPlacement` are no longer `Copy`.
+- **Breaking (Rust):** `Error::OrderResultUnreadable` carries only the
+  receipt; the event that did not parse is in `receipt.events`.
+
+### Fixed
+
+- Python order results reject malformed or out-of-range integer attributes,
+  a non-string `unfilled` reason and non-string order lists as
+  `OrderResultUnreadable`, preserving the executed transaction's hash for
+  reconciliation.
+
+## [17.0.0] — 2026-11-30
+
+npm only: a MAJOR on proof-wire 15.0.0 (exchange 2.30.0, protocol 18.0).
+The relayer key's single-key and single-signer actions leave the wire, the
+admin `CreateMarket`, `CreateEvent` and `AttachConditional` payloads carry no
+`signer`, and the event oracle source `RelayerAttested` is `QuorumAttested`.
+Web Admin and the indexer need it before DevNet activates protocol 18.0: it
+decodes event records the 18.0 migration rewrites under the new name, and
+reads a proposal action it cannot decode as `action: null`. The Rust and
+Python entries above stay under [Unreleased].
+
+### Added
+
 - **TypeScript:** `ExchangeClient.queryHoldingSteps(owners, filters)` reads
   an account's holdings at fixed steps from the bucketed position read
   (`GET /v1/history/positions/{owner}?interval=…&transitions=true`) in one
@@ -24,11 +64,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   refused before fetching. `holdingStepOwners`, `holdingStepSearchParams` and
   `decodeHoldingStepPage` are exported. Needs Proof-labs/indexer#475 (after
   #474) deployed.
-- **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
-  `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
-  `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is
-  not a map keyed by field name, or a name that is not a string (a status
-  sent as the integer 0, for example), refuses the whole read.
 - **Version 2 account, all three SDKs:** reads `GET /v2/account/{owner}`
   through the gateway (needs api-gateway 16.1.0) and decodes proof-wire's
   map-encoded `query_v2::Account`. Each position carries `valuation_price`, the
@@ -82,17 +117,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - TypeScript `MarketSettingsChange` is its own interface (it was
     `UpdateMarketFees` without `signer`); the fields are unchanged.
 
-- **Breaking (Rust, `proof-sdk-rs`):** `PredictionSettled` and `ConditionMet`
-  gain `fund_charged`, the part of the settlement loss the pool's insurance
-  fund paid for the owner; 0 when the engine did not report it, as on blocks
-  before proof-wire 14. A struct literal of either type needs the field.
-- **Breaking (Python):** a transaction the engine refused is returned with its
-  non-zero `code` instead of raising `EngineError`, as in TypeScript and Rust.
-- **Breaking (Rust):** `UnfilledReason` is the SDK's own open enum,
-  `Known(<wire reason>)` or `Other(String)`, so a reason newer than the SDK
-  still reads. `PlacementOutcome` and `OrderPlacement` are no longer `Copy`.
-- **Breaking (Rust):** `Error::OrderResultUnreadable` carries only the
-  receipt; the event that did not parse is in `receipt.events`.
 - Docs: orders, cancels and position triggers need a nonce within 2 minutes
   before and 1 minute after block time, from the engine release with
   Proof-labs/exchange#1649. Other actions keep 2 days before and 1 day after.
@@ -125,10 +149,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   not 32 bytes or is named twice, as TypeScript did. Proposal reads, decoded
   signing messages and the proposal content hash still accept a threshold of
   1, so a proposal stored before the floor still reads (#539).
-- Python order results reject malformed or out-of-range integer attributes,
-  a non-string `unfilled` reason and non-string order lists as
-  `OrderResultUnreadable`, preserving the executed transaction's hash for
-  reconciliation.
 
 ## [16.0.0] — 2026-11-26
 
