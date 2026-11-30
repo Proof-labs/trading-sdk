@@ -20,8 +20,9 @@ a decoded action is currently admissible.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass
 from enum import StrEnum
+from operator import index as integer_index
 from typing import Any, Optional
 
 import proof_trading_sdk._native as _native
@@ -1391,8 +1392,68 @@ def _check_bridge_payout_config(config: Any) -> None:
         raise ValueError("SetBridgePayoutConfig ops_wallet must differ from payout_multisig")
 
 
+_OPERATOR_RECEIPT_SIGNATURE_FLOOR = 2
+"""DEC-254: the engine's signature floor for the operator receipt registry."""
+
+
+def _check_operator_receipt_registry(value: Any) -> None:
+    """The engine refuses, at propose and with code 61 (InvalidAdminAction),
+    a registry with fewer than two operator keys or a threshold outside
+    ``2..=len(operator_keys)`` (DEC-254). Every key is 32 bytes and named
+    once."""
+    # Read the same field values as the native codec, which reads a
+    # dataclass's instance fields or a mapping's keys and values.
+    try:
+        if type(value) is dict:
+            registry = value
+        elif is_dataclass(value) and not isinstance(value, type):
+            registry = vars(value)
+        else:
+            registry = dict(zip(value.keys(), value.values(), strict=True))
+        keys = registry["operator_keys"]
+        threshold = registry["threshold"]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise ValueError("SetOperatorReceiptRegistry must provide operator_keys and threshold") from None
+    floor = _OPERATOR_RECEIPT_SIGNATURE_FLOOR
+    try:
+        count = len(keys)
+    except TypeError:
+        raise ValueError("SetOperatorReceiptRegistry operator_keys must be a collection of 32-byte keys") from None
+    if count < floor:
+        raise ValueError(
+            f"SetOperatorReceiptRegistry needs at least {floor} operator_keys, got {count}: "
+            f"the engine refuses a roster below its signature floor of {floor} (DEC-254)"
+        )
+    try:
+        quorum = integer_index(threshold)
+    except TypeError:
+        quorum = 0
+    if not floor <= quorum <= count:
+        raise ValueError(
+            f"SetOperatorReceiptRegistry threshold {threshold!r} is outside {floor}..={count}: "
+            f"the engine refuses a threshold below its signature floor of {floor} (DEC-254) "
+            "or above the number of operator_keys"
+        )
+    seen: set[bytes] = set()
+    # Match the native codec's indexed sequence reads; a roster can also be
+    # supplied as a set. Keep the original fields for the native encoder.
+    roster = tuple(keys) if isinstance(keys, (set, frozenset)) else keys
+    for index in range(count):
+        try:
+            key = roster[index]
+            if len(key) != 32:
+                raise ValueError
+            raw = bytes(key[i] for i in range(32))
+        except (IndexError, KeyError, TypeError, ValueError):
+            raise ValueError(f"SetOperatorReceiptRegistry operator_keys[{index}] must be 32 bytes") from None
+        if raw in seen:
+            raise ValueError(f"SetOperatorReceiptRegistry operator_keys[{index}] duplicates an earlier key")
+        seen.add(raw)
+
+
 _ADMIN_ACTION_CHECKS = {
     "SetBridgePayoutConfig": _check_bridge_payout_config,
+    "SetOperatorReceiptRegistry": _check_operator_receipt_registry,
     "SetDepositReceiptLimit": _check_deposit_receipt_limit,
     "SetWithdrawalPolicy": _check_withdrawal_policy,
 }

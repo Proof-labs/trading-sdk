@@ -435,3 +435,124 @@ def test_sign_requires_a_signing_time():
     with pytest.raises(TypeError):
         VoteWithdrawalPaid.sign(key.signer(), 1, VAULT, 1, DEPLOYMENT, CHAIN, 2)
     assert key.signed == []
+
+
+def _registry_proposal(threshold, operator_keys):
+    return actions.ProposeAdminAction(
+        proposer=b"\x01" * 20,
+        registry_version=1,
+        action={
+            "SetOperatorReceiptRegistry": {
+                "deployment_id": DEPLOYMENT,
+                "epoch": 2,
+                "threshold": threshold,
+                "operator_keys": operator_keys,
+            }
+        },
+    )
+
+
+_OPERATOR_KEYS = [bytes([0xA0 + i]) * 32 for i in range(3)]
+
+
+@pytest.mark.parametrize(
+    "threshold, operator_keys, error",
+    [
+        (1, _OPERATOR_KEYS, r"threshold 1 is outside 2\.\.=3: the engine refuses a threshold below its signature floor of 2 \(DEC-254\)"),
+        (0, _OPERATOR_KEYS, r"threshold 0 is outside 2\.\.=3"),
+        (4, _OPERATOR_KEYS, r"threshold 4 is outside 2\.\.=3"),
+        (True, _OPERATOR_KEYS, r"threshold True is outside 2\.\.=3"),
+        (1, _OPERATOR_KEYS[:1], r"needs at least 2 operator_keys, got 1"),
+        (2, [_OPERATOR_KEYS[0], _OPERATOR_KEYS[0]], r"operator_keys\[1\] duplicates an earlier key"),
+        (2, [_OPERATOR_KEYS[0], b"\x02" * 31], r"operator_keys\[1\] must be 32 bytes"),
+    ],
+)
+def test_a_receipt_registry_proposal_holds_the_signature_floor(threshold, operator_keys, error):
+    """The engine refuses a registry below the DEC-254 signature floor at
+    propose with 61; the SDK refuses it before signing."""
+    with pytest.raises(ValueError, match=error):
+        _registry_proposal(threshold, operator_keys)
+
+
+@pytest.mark.parametrize("threshold", [2, 3])
+def test_a_receipt_registry_proposal_from_the_floor_to_the_roster_encodes(threshold):
+    _, payload = actions.encode_action(_registry_proposal(threshold, _OPERATOR_KEYS))
+    assert payload
+
+
+def test_a_receipt_registry_approval_holds_the_signature_floor():
+    """An approval signs the proposal's action, so a stored threshold-1
+    registry cannot be approved."""
+    with pytest.raises(ValueError, match=r"threshold 1 is outside 2\.\.=2"):
+        actions.ApproveAdminAction(
+            approver=b"\x01" * 20,
+            proposal_id=7,
+            registry_version=1,
+            threshold=2,
+            proposer=b"\x01" * 20,
+            created_height=1,
+            created_ms=1,
+            expiry_ms=2,
+            action={
+                "SetOperatorReceiptRegistry": {
+                    "deployment_id": DEPLOYMENT,
+                    "epoch": 2,
+                    "threshold": 1,
+                    "operator_keys": _OPERATOR_KEYS[:2],
+                }
+            },
+            content_hash=b"\x00" * 32,
+        )
+
+
+def test_a_receipt_registry_proposal_takes_keys_as_lists_of_integers():
+    keys = [list(key) for key in _OPERATOR_KEYS]
+    _, payload = actions.encode_action(_registry_proposal(2, keys))
+    _, expected = actions.encode_action(_registry_proposal(2, _OPERATOR_KEYS))
+    assert payload == expected
+
+
+@dataclasses.dataclass
+class _ReceiptRegistry:
+    deployment_id: bytes
+    epoch: int
+    threshold: int
+    operator_keys: tuple[range, ...]
+
+
+def test_a_receipt_registry_keeps_native_dataclass_and_sequence_inputs():
+    keys = (range(32), range(1, 33))
+    registry = _ReceiptRegistry(DEPLOYMENT, 2, 2, keys)
+    _, expected = actions.encode_action(_registry_proposal(2, tuple(bytes(key) for key in keys)))
+    proposal = actions.ProposeAdminAction(
+        proposer=b"\x01" * 20,
+        registry_version=1,
+        action={"SetOperatorReceiptRegistry": registry},
+    )
+    _, actual = actions.encode_action(proposal)
+    assert actual == expected
+
+    registry.threshold = 1
+    with pytest.raises(ValueError, match=r"threshold 1 is outside 2\.\.=2"):
+        actions.encode_action(proposal)
+
+    registry.threshold = 2
+    registry.operator_keys = (keys[0], keys[0])
+    with pytest.raises(ValueError, match=r"operator_keys\[1\] duplicates an earlier key"):
+        actions.encode_action(proposal)
+
+
+def test_a_receipt_registry_validates_the_values_encoded_by_native():
+    class RegistryFields(dict):
+        def __getitem__(self, key):
+            if key == "threshold":
+                return 1
+            return super().__getitem__(key)
+
+    proposal = _registry_proposal(2, _OPERATOR_KEYS)
+    _, expected = actions.encode_action(proposal)
+    proposal.action = {
+        "SetOperatorReceiptRegistry": RegistryFields(proposal.action["SetOperatorReceiptRegistry"]),
+    }
+    _, actual = actions.encode_action(proposal)
+    assert actual == expected

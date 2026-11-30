@@ -138,6 +138,18 @@ Python entries above stay under [Unreleased].
   (`WithdrawalTerminalGated`) are retired and decode as unknown; neither is
   reassigned.
 
+### Fixed
+
+- **TypeScript and Python:** proposing or approving a
+  `SetOperatorReceiptRegistry` refuses, before signing, a roster of fewer
+  than two operator keys or a threshold outside `2..=operatorKeys.length`
+  (`operator_keys` in Python). The engine refuses both at propose with code
+  61 `InvalidAdminAction` (DEC-254, exchange 2.23.0), so the SDK no longer
+  signs a proposal it can only lose. Python now also refuses a key that is
+  not 32 bytes or is named twice, as TypeScript did. Proposal reads, decoded
+  signing messages and the proposal content hash still accept a threshold of
+  1, so a proposal stored before the floor still reads (#539).
+
 ## [16.0.0] — 2026-11-26
 
 npm only: a MAJOR on proof-wire 14.0.0 (exchange 2.29.0, protocol 17.0).
