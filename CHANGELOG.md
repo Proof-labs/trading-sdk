@@ -117,6 +117,10 @@ Python entries above stay under [Unreleased].
   - TypeScript `MarketSettingsChange` is its own interface (it was
     `UpdateMarketFees` without `signer`); the fields are unchanged.
 
+- Docs: orders, cancels and position triggers need a nonce within 2 minutes
+  before and 1 minute after block time, from the engine release with
+  Proof-labs/exchange#1649. Other actions keep 2 days before and 1 day after.
+
 ### Removed
 
 - **Breaking wire, all three SDKs:** the retired single-key and single-signer
