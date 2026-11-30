@@ -757,25 +757,12 @@ describe("byte-field validation", () => {
   it("refuses a CreateMarket that still carries the retired inner signer", () => {
     // Release 18.0 removed the always-zero signer from the payload: a
     // stored 17.0 proposal with it no longer decodes.
-    const action = {
-      CreateMarket: [
-        1,
-        1000,
-        500,
-        7,
-        3,
-        new Array(20).fill(0),
-        0n,
-        800,
-        0,
-        4,
-        "T",
-        0n,
-        1n,
-        1n,
-      ],
-    };
-    expect(withField(12, action)).toThrow(/proposal\.action: /);
+    const raw = validProposalRaw();
+    const action = raw[12] as { CreateMarket: unknown[] };
+    action.CreateMarket.splice(5, 0, new Array(20).fill(0));
+    expect(() => decodeProposalDisplayInfo(raw)).toThrow(
+      /^governance decode: proposal\.action: wrong msgpack marker Array16$/,
+    );
   });
 
   it("accepts actionCanonicalBytes at any length but still checks its elements", () => {

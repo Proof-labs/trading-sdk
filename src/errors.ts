@@ -656,7 +656,7 @@ const TABLE: Record<number, ExecErrorInfo> = {
   123: {
     name: "DepositLimitExceeded",
     description:
-      "The ConfirmDeposit or Deposit would credit more than the governance-set deposit limits allow: either the per-deposit maximum, or the protocol-wide cap on deposits credited inside the rolling window.",
+      "The Deposit would credit more than the governance-set deposit limits allow: either the per-deposit maximum, or the protocol-wide cap on deposits credited inside the rolling window.",
   },
   124: {
     name: "EventPoolMismatch",

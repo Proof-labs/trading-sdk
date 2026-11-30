@@ -55,8 +55,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Breaking wire, all three SDKs:** follows the major wire release that
   retires the relayer key ([exchange#1632](https://github.com/Proof-labs/exchange/pull/1632),
-  engine 18.0). proof-wire is pinned to that pull request's head `ee462c44`
-  until the release publishes the wire tag.
+  engine 18.0).
   - The admin actions `CreateMarket` and `CreateEvent` name no `signer`: the
     quorum is the authorization. The content hash of every proposal carrying
     one changes (re-pinned to the engine's goldens), and a 17.0 proposal
