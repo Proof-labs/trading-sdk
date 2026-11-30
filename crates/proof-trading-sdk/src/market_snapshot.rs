@@ -49,7 +49,8 @@ const OPEN_INTEREST_FIELD: usize = 4;
 /// Fields every event row has: the stored `EventInfo` record without its
 /// short name, which is on the wire only when the event has one.
 const EVENT_MIN_WIDTH: usize = 10;
-/// Event-row width with the short name; later fields are dropped.
+/// Event-row width with the short name; later fields are dropped. The engine
+/// must write the short name whenever it writes a later field.
 const EVENT_WIDTH: usize = 11;
 
 /// Deliberately excludes request URLs, response bodies and provider credentials.
@@ -100,8 +101,8 @@ struct Envelope {
 /// Decode a complete JSON/base64/MessagePack response. Duplicate JSON `data`
 /// keys, duplicate registry IDs, open interest out of market order, non-integer
 /// scalars, unknown enums, incomplete records and trailing MessagePack bytes all
-/// refuse the entire read. Appended tuple fields are permitted, but existing
-/// fields are never defaulted away.
+/// refuse the entire read. Appended tuple fields are permitted. Required fields
+/// are never defaulted away; an absent event short name reads as empty.
 pub fn decode_snapshot(
     body: &[u8],
     expected_chain: ChainBinding,

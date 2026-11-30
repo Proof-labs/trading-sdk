@@ -155,9 +155,10 @@ The caller separately enforces non-regressing snapshot heights, staleness,
 complete source mappings and worker-transition/drain policy. A complete snapshot
 does not permit abandoning pending work for a removed market.
 
-The current endpoint serializes full 24-field `MarketConfig` rows and 10-field
-`EventInfo` rows (one binary book per event), each event carrying its
-attachment list as `[underlying, cpy, cpn]` triples. A two-book event row is
+The current endpoint serializes full 24-field `MarketConfig` rows and
+`EventInfo` rows (one binary book per event) of 10 fields, or 11 when the
+event has a short name, its last field. Each event carries its attachment
+list as `[underlying, cpy, cpn]` triples. A two-book event row is
 refused. Future fields may be appended; existing fields cannot be removed,
 reordered or silently defaulted. Unknown market kinds or resolution modes fail
 closed and require an SDK upgrade. The committed `engine-c3253d0c.hex` fixture

@@ -179,6 +179,16 @@ def test_markets_preserve_legacy_fields_and_include_canonical_tail_defaults():
     ]
 
 
+def test_an_event_has_a_short_name_key_only_when_it_has_one():
+    raw = _engine_bytes("engine-c3253d0c")
+    unnamed = decode_markets_snapshot(_body(raw), CHAIN)
+    assert "short_name" not in unnamed.events[0]
+    top = msgpack.unpackb(raw, raw=False)
+    top[3][0].append("Fed cut")
+    named = decode_markets_snapshot(_body(msgpack.packb(top)), CHAIN)
+    assert named.events[0]["short_name"] == "Fed cut"
+
+
 def test_a_node_without_open_interest_is_distinct_from_none_served():
     older = decode_markets_snapshot(_body(_engine_bytes("engine-c3253d0c")), CHAIN)
     assert older.open_interest is None

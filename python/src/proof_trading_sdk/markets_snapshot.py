@@ -24,7 +24,8 @@ class MarketsSnapshot:
     height: int
     #: Market configurations, in the shape :meth:`ExchangeClient.markets` returns.
     markets: list[dict[str, t.Any]]
-    #: Every event with its binaries and its attached conditionals.
+    #: Every event with its binaries and its attached conditionals. An event
+    #: has a ``short_name`` key only when it has a short name.
     events: list[dict[str, t.Any]]
     #: Long and short open interest per market that has had positions, in
     #: ascending market order; a market missing from the list has none.

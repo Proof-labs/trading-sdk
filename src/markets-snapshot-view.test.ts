@@ -171,6 +171,21 @@ describe("reads().marketsSnapshotView", () => {
     ]);
   });
 
+  it("reads an event's short name, and no property for an event without one", async () => {
+    const read = async (body: string) =>
+      (await clientServing(body).client.reads().marketsSnapshotView())
+        .events[0];
+    expect("shortName" in (await read(EXAMPLE))).toBe(false);
+    const view = decode(Buffer.from(JSON.parse(EXAMPLE).data, "base64")) as {
+      events: Record<string, unknown>[];
+    };
+    view.events[0].short_name = "Fed cut";
+    const named = JSON.stringify({
+      data: Buffer.from(encode(view)).toString("base64"),
+    });
+    expect((await read(named)).shortName).toBe("Fed cut");
+  });
+
   it("reads Unknown, never Trading, for a status or kind this SDK does not name", async () => {
     const paused = await clientServing(renamed("halted", "paused"))
       .client.reads()

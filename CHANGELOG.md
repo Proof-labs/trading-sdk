@@ -11,11 +11,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Event short name, all three SDKs:** `CreateEvent` takes an optional
   `shortName` (`short_name` in Python and Rust), at most 32 UTF-8 bytes. An
-  absent one is left out of the encoding, so the action keeps its bytes and
-  its proposal hash. The event reads (`queryEvents`, `queryEvent` and both
-  markets snapshots) return it when the event has one. Every approver of a
-  proposal that sets it needs this release. Needs Proof-labs/exchange#1568
-  deployed.
+  absent or empty one is left out of the encoding, so it adds no byte or
+  content-hash change beyond the 18.0 layout change below. The proposer and
+  every approver of a proposal that sets it need this release, and so do
+  api-gateway and the event readers listed in exchange's `docs/release.md`.
+  Needs Proof-labs/exchange#1568 deployed.
+  - **TypeScript:** `queryEvents`, `queryEvent`, `queryEventListing` and both
+    markets snapshots return `shortName`; it is absent when the event has
+    none.
+  - **Rust:** the event reads and both markets snapshots carry `short_name`,
+    `""` when the event has none.
+  - **Python:** an event in the markets snapshot has a `short_name` key only
+    when it has a short name; read it with `event.get("short_name")`.
 - **TypeScript:** `ExchangeClient.queryHoldingSteps(owners, filters)` reads
   an account's holdings at fixed steps from the bucketed position read
   (`GET /v1/history/positions/{owner}?interval=…&transitions=true`) in one
@@ -89,6 +96,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - TypeScript `MarketSettingsChange` is its own interface (it was
     `UpdateMarketFees` without `signer`); the fields are unchanged.
 
+- **Breaking (Rust):** proof-wire's `CreateEvent`, `EventInfo` and
+  `query_v2::Event` gain `short_name`. A struct literal of any of them needs
+  the field.
 - **Breaking (Rust, `proof-sdk-rs`):** `PredictionSettled` and `ConditionMet`
   gain `fund_charged`, the part of the settlement loss the pool's insurance
   fund paid for the owner; 0 when the engine did not report it, as on blocks

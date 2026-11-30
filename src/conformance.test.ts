@@ -1426,6 +1426,66 @@ describe("conformance vectors (TypeScript)", () => {
     }
   });
 
+  it("codec: a CreateEvent short name is encoded only when set, and survives decoding", () => {
+    const proposal = (name: string) => {
+      const vector = cases("codec.ndjson").find(
+        (c) => c.case === `propose_admin_action/${name}`,
+      );
+      if (!vector) throw new Error(`missing ${name} vector`);
+      const action = toAction(
+        vector.action_type as ActionTypeValue,
+        vector.input as Record<string, unknown>,
+      );
+      if (
+        action.type !== "ProposeAdminAction" ||
+        action.data.action.kind !== "CreateEvent"
+      ) {
+        throw new Error("type narrowing");
+      }
+      const { payload_hex } = vector.expect as { payload_hex: string };
+      return {
+        data: action.data,
+        event: action.data.action.value,
+        payload_hex,
+      };
+    };
+    const unnamed = proposal("create_event_no_oracle_source");
+    const named = proposal("create_event_short_name");
+    for (const [value, expected, shortName] of [
+      [unnamed.event, unnamed.payload_hex, undefined],
+      [
+        { ...unnamed.event, shortName: undefined },
+        unnamed.payload_hex,
+        undefined,
+      ],
+      [
+        // A caller without types can pass null.
+        { ...unnamed.event, shortName: null as unknown as undefined },
+        unnamed.payload_hex,
+        undefined,
+      ],
+      [{ ...unnamed.event, shortName: "" }, unnamed.payload_hex, undefined],
+      [named.event, named.payload_hex, "Fed cut"],
+    ] as const) {
+      const action: Action = {
+        type: "ProposeAdminAction",
+        data: { ...unnamed.data, action: { kind: "CreateEvent", value } },
+      };
+      expect(bytesToHex(encodePayloadBytes(action))).toBe(expected);
+      const decoded = decodeTx(
+        encodeSignedTx(action, 1n, new Uint8Array(32), new Uint8Array(64)),
+      ).action;
+      if (
+        decoded.type !== "ProposeAdminAction" ||
+        decoded.data.action.kind !== "CreateEvent"
+      ) {
+        throw new Error("type narrowing");
+      }
+      expect(decoded.data.action.value.shortName).toBe(shortName);
+      expect(bytesToHex(encodePayloadBytes(decoded))).toBe(expected);
+    }
+  });
+
   it("bridge message preimages match the engine-generated shared vectors", async () => {
     const rows = readFileSync(join(VECTORS, "vote-preimages.ndjson"), "utf8")
       .trim()

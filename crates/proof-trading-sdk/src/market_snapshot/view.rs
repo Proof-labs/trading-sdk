@@ -337,6 +337,15 @@ mod tests {
     }
 
     #[test]
+    fn an_event_reads_its_short_name_and_an_empty_one_without_it() {
+        assert_eq!(example().events[0].short_name, "");
+        let mut named = example();
+        named.events[0].short_name = "Fed cut".to_owned();
+        let snapshot = decode(&encoded(&named)).expect("a named event decodes");
+        assert_eq!(snapshot.events[0].short_name, "Fed cut");
+    }
+
+    #[test]
     fn a_repeated_market_or_event_and_unordered_open_interest_are_refused() {
         let mut market_twice = example();
         market_twice.markets.push(market_twice.markets[0].clone());
