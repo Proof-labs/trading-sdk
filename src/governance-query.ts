@@ -442,6 +442,7 @@ export function decodeProposalDisplayInfo(
     expiryMs: toU64(fields[10], `${at}.expiryMs`),
     actionTag,
     action,
+    actionError: read?.readable === false ? read.reason : null,
     // Variable length by nature — it is the stored action payload, whose
     // size depends on the operation. Still element-validated.
     actionCanonicalBytes: toBytes(fields[13], `${at}.actionCanonicalBytes`),

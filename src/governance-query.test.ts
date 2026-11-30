@@ -593,6 +593,7 @@ describe("byte-field validation", () => {
     raw[12] = { NotAnAdminAction: [1] };
     const info = decodeProposalDisplayInfo(raw);
     expect(info.action).toBeNull();
+    expect(info.actionError).toMatch(/unknown variant `NotAnAdminAction`/);
     expect(info.actionTag).toBe(1);
     expect(info.actionCanonicalBytes).toEqual(new Uint8Array([0xde, 0xad]));
     expect(info.contentHash).toEqual(new Uint8Array(32).fill(0x5a));
@@ -614,6 +615,7 @@ describe("byte-field validation", () => {
     raw[12] = null;
     const info = decodeProposalDisplayInfo(raw);
     expect(info.action).toBeNull();
+    expect(info.actionError).toBeNull();
     expect(info.actionTag).toBe(14);
     expect(info.actionCanonicalBytes).toEqual(new Uint8Array([0xde, 0xad]));
     expect(info.contentHash).toEqual(new Uint8Array(32).fill(0x5a));
@@ -780,6 +782,7 @@ describe("byte-field validation", () => {
     );
     const info = decodeProposalDisplayInfo(raw);
     expect(info.action).toBeNull();
+    expect(info.actionError).toMatch(/wrong msgpack marker Array16/);
     expect(info.actionTag).toBe(1);
     expect(info.contentHash).toEqual(new Uint8Array(32).fill(0x5a));
   });

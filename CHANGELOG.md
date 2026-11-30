@@ -63,7 +63,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - TypeScript: a proposal whose action the core cannot read (stored under
     the 17.0 layout, or a variant this wire does not have) reads with
     `action: null`, as the engine reports one, instead of throwing the whole
-    proposals page; its tag, canonical bytes and content hash are kept. This
+    proposals page; its tag, canonical bytes and content hash are kept, and the new
+    `actionError` names the decode failure. This
     lets the SDK deploy before the 18.0 activation. `decodeAdminAction` still
     throws, and a readable action that fails validation still throws.
   - The event oracle source `RelayerAttested` is `QuorumAttested`, in the

@@ -1916,6 +1916,9 @@ export interface ProposalDisplayInfo {
    *  not have). Render `null` as an unreadable operation; `actionTag`,
    *  `actionCanonicalBytes` and `contentHash` stay for offline checks. */
   action: DecodedAdminAction | null;
+  /** Why this SDK could not read `action`: the core's decode error. `null`
+   *  when `action` decoded or the engine itself reported none. */
+  actionError: string | null;
   /** The EXACT stored engine-canonical bytes the content hash covers. */
   actionCanonicalBytes: Uint8Array;
   /** Domain-separated commitment to the immutable proposal context. */
