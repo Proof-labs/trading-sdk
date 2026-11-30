@@ -86,6 +86,34 @@ fn engine_snapshot_with_an_attached_event_decodes() {
 }
 
 #[test]
+fn an_event_short_name_is_read_and_a_later_field_is_dropped() {
+    let decode = |extra: &[Value]| {
+        let mut value = rmpv::decode::read_value(&mut Cursor::new(
+            hex::decode(include_str!("engine-c3253d0c.hex").trim()).unwrap(),
+        ))
+        .unwrap();
+        let Value::Array(top) = &mut value else {
+            panic!("snapshot must be a tuple")
+        };
+        let Value::Array(events) = &mut top[3] else {
+            panic!("events must be a list")
+        };
+        let Value::Array(row) = &mut events[0] else {
+            panic!("an event must be a tuple")
+        };
+        row.extend_from_slice(extra);
+        let mut bytes = Vec::new();
+        rmpv::encode::write_value(&mut bytes, &value).unwrap();
+        decode_snapshot(&envelope(&bytes), chain(7)).unwrap().events[0]
+            .short_name
+            .clone()
+    };
+    assert_eq!(decode(&[]), "");
+    assert_eq!(decode(&["Fed cut".into()]), "Fed cut");
+    assert_eq!(decode(&["Fed cut".into(), 1.into()]), "Fed cut");
+}
+
+#[test]
 fn a_two_book_event_row_is_refused() {
     let mut value = rmpv::decode::read_value(&mut Cursor::new(
         hex::decode(include_str!("engine-c3253d0c.hex").trim()).unwrap(),

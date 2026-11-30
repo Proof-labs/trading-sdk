@@ -9,6 +9,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Event short name, all three SDKs:** `CreateEvent` takes an optional
+  `shortName` (`short_name` in Python and Rust), at most 32 UTF-8 bytes. An
+  absent one is left out of the encoding, so the action keeps its bytes and
+  its proposal hash. The event reads (`queryEvents`, `queryEvent` and both
+  markets snapshots) return it when the event has one. Every approver of a
+  proposal that sets it needs this release. Needs Proof-labs/exchange#1568
+  deployed.
 - **TypeScript:** `ExchangeClient.queryHoldingSteps(owners, filters)` reads
   an account's holdings at fixed steps from the bucketed position read
   (`GET /v1/history/positions/{owner}?interval=…&transitions=true`) in one

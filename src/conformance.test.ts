@@ -643,6 +643,7 @@ function toCreateEventValue(
         ? undefined
         : (input.rules as string),
     maxOpenInterest: big(input.max_open_interest),
+    ...(input.short_name ? { shortName: input.short_name as string } : {}),
   };
 }
 
@@ -1360,7 +1361,7 @@ describe("conformance vectors (TypeScript)", () => {
     );
     // Guard against the vector file drifting out from under this assertion:
     // propose (create-market uncapped and capped, the perp-plus-attach batch, the attach
-    // singleton, six create-event oracle-source shapes, trigger config,
+    // singleton, six create-event oracle-source shapes and a short name, trigger config,
     // unpause-bridge, enable-sub-accounts, set-liquidation-config,
     // set-margin-offset-policy, update-authority-set add and
     // remove, cancel-all-for
@@ -1370,7 +1371,7 @@ describe("conformance vectors (TypeScript)", () => {
     // set-deposit-limit, set-market-status, update-market-fees,
     // set-account-fee-override), approve, reject, and the PauseMarket
     // emergency arm.
-    expect(govCases.length).toBe(41);
+    expect(govCases.length).toBe(42);
     for (const c of govCases) {
       // No try/catch: a missing toAction case or a byte mismatch fails loudly.
       const action = toAction(

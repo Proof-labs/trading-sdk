@@ -106,6 +106,19 @@ describe("queryEvents / queryEvent", () => {
     expect(one && "ebnMarket" in one).toBe(false);
   });
 
+  it("reads the short name an event has, and none from a row without it", async () => {
+    // Eleventh field "Fed cut".
+    const named = `9b${EVENT.slice(2)}a746656420637574`;
+    serve(named);
+    expect(await client().queryEvent(700)).toEqual({
+      ...event,
+      shortName: "Fed cut",
+    });
+    serve(`92${EVENT}${named}`);
+    const names = (await client().queryEvents()).map((e) => e.shortName);
+    expect(names).toEqual([undefined, "Fed cut"]);
+  });
+
   it("decodes a resolved event's outcome", async () => {
     // status "Trading" -> {"Resolved": "Yes"}
     serve(EVENT.replace("a754726164696e67", "81a85265736f6c766564a3596573"));

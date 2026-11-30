@@ -46,8 +46,11 @@ pub struct MarketOpenInterest {
 /// this decoder reads.
 const OPEN_INTEREST_FIELD: usize = 4;
 
-/// Event-row width: the stored `EventInfo` record.
-const EVENT_WIDTH: usize = 10;
+/// Fields every event row has: the stored `EventInfo` record without its
+/// short name, which is on the wire only when the event has one.
+const EVENT_MIN_WIDTH: usize = 10;
+/// Event-row width with the short name; later fields are dropped.
+const EVENT_WIDTH: usize = 11;
 
 /// Deliberately excludes request URLs, response bodies and provider credentials.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,7 +127,11 @@ pub fn decode_snapshot(
     validate_value(&value)?;
     let top = tuple(&mut value, 4)?;
     top.truncate(OPEN_INTEREST_FIELD + 1);
-    for (slot, width) in [(2, 24), (3, EVENT_WIDTH), (OPEN_INTEREST_FIELD, 3)] {
+    for (slot, minimum, width) in [
+        (2, 24, 24),
+        (3, EVENT_MIN_WIDTH, EVENT_WIDTH),
+        (OPEN_INTEREST_FIELD, 3, 3),
+    ] {
         let rows = match top.get_mut(slot) {
             Some(Value::Array(rows)) => rows,
             // A node from before open interest ends the tuple at the events.
@@ -135,7 +142,7 @@ pub fn decode_snapshot(
             return Err(SnapshotError::TooLarge);
         }
         for row in rows {
-            let fields = tuple(row, width)?;
+            let fields = tuple(row, minimum)?;
             fields.truncate(width);
             if slot == 3 {
                 // An event's attachment list: one `[underlying, cpy, cpn]`

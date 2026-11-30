@@ -458,7 +458,9 @@ const EVENT: &str = "9a04cd0190d97657696c6c204254432062652061626f7665202438332c3
 
 #[test]
 fn an_events_listing_keeps_the_events_it_decodes_and_reports_the_rest() {
-    let good = value(EVENT);
+    // A full-width row, so the appended field is one this SDK does not know.
+    let mut good = value(EVENT);
+    fields(&mut good).push(Value::from("BTC > $83k"));
     let mut unknown_oracle = good.clone();
     fields(&mut unknown_oracle)[0] = Value::from(7);
     fields(&mut unknown_oracle)[8] = Value::Map(vec![(
@@ -490,7 +492,7 @@ fn an_events_listing_keeps_the_events_it_decodes_and_reports_the_rest() {
         .iter()
         .map(|row| (row.index, row.event_id.0, row.field_count))
         .collect();
-    assert_eq!(refused, vec![(0, 7, 10), (3, 8, 10)]);
+    assert_eq!(refused, vec![(0, 7, 11), (3, 8, 11)]);
     assert!(decoded.refused_rows[0].error.contains("FutureOracle"));
 }
 

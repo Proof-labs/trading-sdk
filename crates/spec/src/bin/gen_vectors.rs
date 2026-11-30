@@ -62,6 +62,13 @@ fn event_fields(oracle_source: serde_json::Value) -> serde_json::Value {
     })
 }
 
+/// [`event_fields`] with a short name.
+fn named_event_fields() -> serde_json::Value {
+    let mut event = event_fields(json!(null));
+    event["short_name"] = json!("Fed cut");
+    event
+}
+
 /// The shared `AttachConditional` fixture: the perp on market 15 attached to
 /// event 700 with its conditional books from 9100, and DEC-293's impact
 /// notional — the field wire 12 appended, pinned at a non-default value.
@@ -411,6 +418,17 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "proposer": vec![0x22u8; 20],
                 "registry_version": 3u64,
                 "action": { "CreateEvent": event_fields(json!(null)) }
+            }),
+        ),
+        // The optional short name: one more trailing field, so the case above
+        // pins that an absent one adds nothing.
+        codec_case(
+            "propose_admin_action/create_event_short_name",
+            PROPOSE_ADMIN_ACTION,
+            json!({
+                "proposer": vec![0x22u8; 20],
+                "registry_version": 3u64,
+                "action": { "CreateEvent": named_event_fields() }
             }),
         ),
         codec_case(

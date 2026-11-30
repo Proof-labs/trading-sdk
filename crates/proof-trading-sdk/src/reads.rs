@@ -45,9 +45,10 @@ const ATTACHED_CONDITIONAL: Shape = Shape::Record {
     width: 3,
     nested: &[],
 };
-/// `EventInfo`; field 9 is `attached_conditionals`.
+/// `EventInfo`; field 9 is `attached_conditionals`. Field 10, `short_name`,
+/// is on the wire only when the event has one.
 pub const EVENT_INFO: Shape = Shape::Record {
-    width: 10,
+    width: 11,
     nested: &[(9, Shape::List(&ATTACHED_CONDITIONAL))],
 };
 const POSITION_BRIEF: Shape = Shape::Record {

@@ -698,6 +698,7 @@ const UNDEFINED_WHEN_ABSENT = new Set([
   "rules",
   "poolId",
   "maxSlippageBps",
+  "shortName",
 ]);
 
 function fromWasmValue(camelKey: string, value: unknown): unknown {
@@ -965,6 +966,7 @@ export function eventInfoFromWasm(v: unknown): EventInfo {
   };
   const oracleSource = eventOracleSourceFromWasm(e.oracle_source);
   if (oracleSource) info.oracleSource = oracleSource;
+  if (e.short_name) info.shortName = e.short_name as string;
   return info;
 }
 
@@ -1486,6 +1488,7 @@ function eventViewFromWasm(v: unknown): EventView {
         noMarket: a.no_market as number,
       }),
     ),
+    ...(e.short_name ? { shortName: e.short_name as string } : {}),
   };
 }
 

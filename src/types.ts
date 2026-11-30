@@ -983,6 +983,9 @@ export interface CreateEvent {
   /** Open-interest cap for the event's binary book, in
    *  contracts; `undefined` or `0n` = uncapped (encodes as 0). */
   maxOpenInterest?: bigint;
+  /** Optional short display name, at most 32 UTF-8 bytes (the engine refuses
+   *  a longer one). `undefined` or "" is left out of the encoding. */
+  shortName?: string;
 }
 
 /** One conditional attached to an event: the underlying perpetual and the
@@ -1035,6 +1038,8 @@ export interface EventInfo {
   oracleSource?: EventOracleSource;
   /** Every attachment, in attachment order; empty for a binary-only event. */
   attachedConditionals: AttachedConditional[];
+  /** Short display name; absent when the event has none. */
+  shortName?: string;
 }
 
 /**

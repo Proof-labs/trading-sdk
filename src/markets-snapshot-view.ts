@@ -102,6 +102,8 @@ export interface EventView {
     yesMarket: number;
     noMarket: number;
   }[];
+  /** Short display name; absent when the event has none. */
+  shortName?: string;
 }
 
 /** The node's version 2 markets snapshot (`GET /v2/markets-snapshot`): every
