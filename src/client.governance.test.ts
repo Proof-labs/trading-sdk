@@ -163,10 +163,12 @@ describe("ExchangeClient governance reads (W30-11)", () => {
     expect(page.nextCursor).toBe(99n);
   });
 
-  it("queryProposals fails closed on a proposal it cannot decode", async () => {
-    // A page carrying an operation this build does not know must throw
-    // rather than hand back a half-rendered proposal: an approval is a
-    // commitment to specific bytes, so "mostly decoded" is not a safe state.
+  it("queryProposals reads an operation it cannot decode as a null action", async () => {
+    // A page carrying an operation this build cannot read keeps the proposal
+    // with `action: null`, as the engine reports one, so one old or unknown
+    // proposal does not hide the page. It stays fail-closed for approval:
+    // `ApproveAdminAction` needs a typed `action`, so a null action cannot be
+    // rendered or approved as though it were decoded.
     const proposal = [
       1n,
       "Pending",
@@ -185,9 +187,10 @@ describe("ExchangeClient governance reads (W30-11)", () => {
       new Array(32).fill(0),
     ];
     stubFetch(toB64(encoder.encode([[proposal], null]) as Uint8Array));
-    await expect(makeClient().queryProposals()).rejects.toThrow(
-      /proposal\[0\]\.action: unknown variant `DelistMarket`/,
-    );
+    const page = await makeClient().queryProposals();
+    expect(page.proposals).toHaveLength(1);
+    expect(page.proposals[0].action).toBeNull();
+    expect(page.proposals[0].actionTag).toBe(9);
   });
 
   it("queryProposals decodes a nil cursor as null and omits empty query params", async () => {

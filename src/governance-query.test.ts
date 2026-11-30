@@ -588,6 +588,26 @@ describe("byte-field validation", () => {
     });
   });
 
+  it("reads a variant this wire does not have as null, keeping the rest", () => {
+    const raw = validProposalRaw();
+    raw[12] = { NotAnAdminAction: [1] };
+    const info = decodeProposalDisplayInfo(raw);
+    expect(info.action).toBeNull();
+    expect(info.actionTag).toBe(1);
+    expect(info.actionCanonicalBytes).toEqual(new Uint8Array([0xde, 0xad]));
+    expect(info.contentHash).toEqual(new Uint8Array(32).fill(0x5a));
+    expect(() => decodeAdminAction(raw[12])).toThrow(
+      /unknown variant `NotAnAdminAction`/,
+    );
+  });
+
+  it("still throws on a readable action that fails validation", () => {
+    const raw = validProposalRaw();
+    raw[11] = 14;
+    raw[12] = { ScheduleUpgrade: [50_780_000, 2, 1, new Array(32).fill(0)] };
+    expect(() => decodeProposalDisplayInfo(raw)).toThrow(/all-zero/);
+  });
+
   it("keeps the tag, bytes and hash of a proposal whose action is nil", () => {
     const raw = validProposalRaw();
     raw[11] = 14;
@@ -676,19 +696,22 @@ describe("byte-field validation", () => {
   });
 
   it("rejects malformed CreateMarket tuples and coerced tickers", () => {
+    // The core refuses both; the proposals page reads such an action as null.
     const raw = validProposalRaw();
     const action = raw[12] as { CreateMarket: unknown[] };
     action.CreateMarket.push("trailing");
-    expect(() => decodeProposalDisplayInfo(raw)).toThrow(
-      /proposal\.action: array had incorrect length, expected 13/,
+    expect(() => decodeAdminAction(action)).toThrow(
+      /action: array had incorrect length, expected 13/,
     );
+    expect(decodeProposalDisplayInfo(raw).action).toBeNull();
 
     const nonString = validProposalRaw();
     const nonStringAction = nonString[12] as { CreateMarket: unknown[] };
     nonStringAction.CreateMarket[9] = null;
-    expect(() => decodeProposalDisplayInfo(nonString)).toThrow(
-      /proposal\.action: invalid type: unit value, expected a string/,
+    expect(() => decodeAdminAction(nonStringAction)).toThrow(
+      /action: invalid type: unit value, expected a string/,
     );
+    expect(decodeProposalDisplayInfo(nonString).action).toBeNull();
   });
 
   it("rejects unsafe, negative, fractional, and out-of-range integers", () => {
@@ -744,15 +767,21 @@ describe("byte-field validation", () => {
     ).toThrow(/rejections\[1\] is 33 bytes/);
   });
 
-  it("refuses a CreateMarket that still carries the retired inner signer", () => {
-    // Release 18.0 removed the always-zero signer from the payload: a
-    // stored 17.0 proposal with it no longer decodes.
+  it("reads a CreateMarket that still carries the retired inner signer as null", () => {
+    // Release 18.0 removed the always-zero signer from the payload: the core
+    // cannot read a stored 17.0 action with it, and the proposals page keeps
+    // the proposal with `action: null` instead of throwing, so this SDK reads
+    // a 17.0 node's proposals before the activation.
     const raw = validProposalRaw();
     const action = raw[12] as { CreateMarket: unknown[] };
     action.CreateMarket.splice(5, 0, new Array(20).fill(0));
-    expect(() => decodeProposalDisplayInfo(raw)).toThrow(
-      /^governance decode: proposal\.action: wrong msgpack marker Array16$/,
+    expect(() => decodeAdminAction(action)).toThrow(
+      /^governance decode: action: wrong msgpack marker Array16$/,
     );
+    const info = decodeProposalDisplayInfo(raw);
+    expect(info.action).toBeNull();
+    expect(info.actionTag).toBe(1);
+    expect(info.contentHash).toEqual(new Uint8Array(32).fill(0x5a));
   });
 
   it("accepts actionCanonicalBytes at any length but still checks its elements", () => {

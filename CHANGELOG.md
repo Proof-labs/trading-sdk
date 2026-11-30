@@ -56,10 +56,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Breaking wire, all three SDKs:** follows the major wire release that
   retires the relayer key ([exchange#1632](https://github.com/Proof-labs/exchange/pull/1632),
   engine 18.0).
-  - The admin actions `CreateMarket` and `CreateEvent` name no `signer`: the
-    quorum is the authorization. The content hash of every proposal carrying
-    one changes (re-pinned to the engine's goldens), and a 17.0 proposal
-    that still carries the signer no longer decodes.
+  - The admin actions `CreateMarket`, `CreateEvent` and `AttachConditional`
+    name no `signer`: the quorum is the authorization. The content hash of
+    every proposal carrying one changes (re-pinned to the engine's goldens),
+    and a 17.0 action that still carries the signer no longer decodes.
+  - TypeScript: a proposal whose action the core cannot read (stored under
+    the 17.0 layout, or a variant this wire does not have) reads with
+    `action: null`, as the engine reports one, instead of throwing the whole
+    proposals page; its tag, canonical bytes and content hash are kept. This
+    lets the SDK deploy before the 18.0 activation. `decodeAdminAction` still
+    throws, and a readable action that fails validation still throws.
   - The event oracle source `RelayerAttested` is `QuorumAttested`, in the
     TypeScript `EventOracleSource` (`kind: "QuorumAttested"`) and the version 2
     markets snapshot (`resolutionSource.type: "QuorumAttested"`, wire

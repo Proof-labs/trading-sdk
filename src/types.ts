@@ -1909,8 +1909,12 @@ export interface ProposalDisplayInfo {
   expiryMs: bigint;
   /** Engine-owned discriminant of `action`, committed by the content hash. */
   actionTag: number;
-  /** Typed decode of the proposed operation. `null` when the stored bytes
-   *  predate a breaking change to that action's shape. */
+  /** Typed decode of the proposed operation. `null` when it cannot be read:
+   *  the engine reports `null` for stored bytes that predate a breaking change
+   *  to that action's shape, and the SDK reports `null` for an action its
+   *  wire cannot read (stored under another wire layout, or a variant it does
+   *  not have). Render `null` as an unreadable operation; `actionTag`,
+   *  `actionCanonicalBytes` and `contentHash` stay for offline checks. */
   action: DecodedAdminAction | null;
   /** The EXACT stored engine-canonical bytes the content hash covers. */
   actionCanonicalBytes: Uint8Array;
