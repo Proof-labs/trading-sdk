@@ -12,6 +12,7 @@ import {
 import { getWasm } from "./wasm-loader.js";
 import {
   adminActionToWasm,
+  requireOperatorReceiptSignatureFloor,
   toWasmFields,
   fromWasmFields,
 } from "./codec-adapter.js";
@@ -144,6 +145,7 @@ function encodeAnyPayloadBytes(action: DecodedAction): Uint8Array {
  * match `rmp-serde` — and therefore the engine — byte-for-byte.
  */
 export function encodePayloadBytes(action: Action): Uint8Array {
+  requireOperatorReceiptSignatureFloor(action);
   return encodeAnyPayloadBytes(action);
 }
 
@@ -174,6 +176,7 @@ export function encodeSignedTx(
   pubkey: Uint8Array,
   signature: Uint8Array,
 ): Uint8Array {
+  requireOperatorReceiptSignatureFloor(action);
   const { actionType, fields } = toWasmFields(action);
   const wasm = getWasm();
   const payload = wasm.encode_payload(actionType, fields);
@@ -199,6 +202,7 @@ export function signAndEncode(
   seq: bigint,
   privateKey: Uint8Array,
 ): Uint8Array {
+  requireOperatorReceiptSignatureFloor(action);
   const { actionType, fields } = toWasmFields(action);
   const wasm = getWasm();
   const payload = wasm.encode_payload(actionType, fields);

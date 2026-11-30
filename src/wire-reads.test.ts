@@ -1,14 +1,19 @@
-import { depositCursorHex } from "./codec-adapter.js";
+import { depositCursorHex, toWasmFields } from "./codec-adapter.js";
 // Reads whose response type is in proof-wire decode in the Rust core. Each
 // vector is `rmp_serde::to_vec` of the wire type, as the engine serves it.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encode } from "@msgpack/msgpack";
 import { ExchangeClient } from "./client.js";
-import { decodeSigningMessage, encodePayloadBytes } from "./codec.js";
+import {
+  decodeSigningMessage,
+  encodePayloadBytes,
+  signAndEncode,
+} from "./codec.js";
 import { signingMessage } from "./crypto.js";
 import { decodeAdminAction } from "./governance-query.js";
 import { ActionType, Outcome } from "./types.js";
+import { getWasm } from "./wasm-loader.js";
 
 /** One 24-field `MarketConfig` row from the Rust-produced snapshot vector. */
 const MARKET =
@@ -343,6 +348,60 @@ describe("SetOperatorReceiptRegistry signature floor (DEC-254)", () => {
     ).toEqual({
       kind: "SetOperatorReceiptRegistry",
       value: registry(1, keys(2)),
+    });
+  });
+
+  it("refuses threshold 1 in signAndEncode before signing", () => {
+    expect(() =>
+      signAndEncode(
+        new Uint8Array(32),
+        {
+          type: "ProposeAdminAction",
+          data: {
+            proposer: new Uint8Array(20),
+            registryVersion: 2n,
+            action: {
+              kind: "SetOperatorReceiptRegistry",
+              value: registry(1, keys(2)),
+            },
+          },
+        },
+        1n,
+        new Uint8Array(32).fill(7),
+      ),
+    ).toThrow(/threshold 1 is outside 2..=2/);
+  });
+
+  it("decodes the signing message of a stored threshold-1 proposal", () => {
+    // The bytes a proposal stored before the floor carries: the wire core
+    // encodes them, the signing entry points would refuse them.
+    const stored = {
+      type: "ProposeAdminAction" as const,
+      data: {
+        proposer: new Uint8Array(20),
+        registryVersion: 2n,
+        action: {
+          kind: "SetOperatorReceiptRegistry" as const,
+          value: registry(1, keys(2)),
+        },
+      },
+    };
+    const { actionType, fields } = toWasmFields(stored);
+    const payload = getWasm().encode_payload(actionType, fields);
+    const decoded = decodeSigningMessage(
+      signingMessage(
+        new Uint8Array(32),
+        ActionType.ProposeAdminAction,
+        0n,
+        payload,
+      ),
+    );
+    expect(decoded.decodeError).toBeNull();
+    expect(decoded.action?.data).toMatchObject({
+      action: {
+        kind: "SetOperatorReceiptRegistry",
+        value: registry(1, keys(2)),
+      },
     });
   });
 });

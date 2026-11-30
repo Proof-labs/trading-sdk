@@ -293,8 +293,9 @@ function validateVoidEvent(action: VoidEvent): void {
 }
 
 /** The quorum must be reachable and the roster duplicate-free: threshold in
- *  `1..=operatorKeys.length`, every key 32 bytes and named once. Reads and
- *  the content hash apply this shape check only, so a proposal stored before
+ *  `1..=operatorKeys.length`, every key 32 bytes and named once. Reads,
+ *  `decodeSigningMessage` and the content hash apply this shape check only,
+ *  so a proposal stored before
  *  the engine's signature floor (exchange 2.23.0) still decodes; a payload
  *  about to be signed is also held to the floor
  *  (`requireOperatorReceiptSignatureFloor`). */
@@ -329,10 +330,20 @@ const OPERATOR_RECEIPT_SIGNATURE_FLOOR = 2;
 
 /** The engine refuses, at propose and with code 61 (`InvalidAdminAction`), a
  *  registry with fewer than two operator keys or a threshold outside
- *  `2..=operatorKeys.length` (DEC-254). A propose or approve payload naming
- *  such a registry is refused here, before it is signed. */
-function requireOperatorReceiptSignatureFloor(action: unknown): void {
-  const v = action as { kind?: unknown; value?: unknown } | null;
+ *  `2..=operatorKeys.length` (DEC-254). The signing entry points in
+ *  `codec.ts` refuse a propose or approve payload naming such a registry
+ *  before it is signed. `toWasmFields` does not, so `decodeSigningMessage`
+ *  still re-encodes a proposal stored before the floor. */
+export function requireOperatorReceiptSignatureFloor(
+  action: DecodedAction,
+): void {
+  if (
+    action.type !== "ProposeAdminAction" &&
+    action.type !== "ApproveAdminAction"
+  ) {
+    return;
+  }
+  const v = action.data.action as { kind?: unknown; value?: unknown } | null;
   if (v?.kind !== "SetOperatorReceiptRegistry") return;
   const registry = v.value as SetOperatorReceiptRegistry;
   const floor = OPERATOR_RECEIPT_SIGNATURE_FLOOR;
@@ -416,7 +427,6 @@ function convertValue(camelKey: string, value: unknown): unknown {
   // (`AdminAction` on propose/approve, `EmergencyAction` on emergency).
   // ExecInsuranceFund's `action` is already canonical bytes.
   if (camelKey === "action" && !(value instanceof Uint8Array)) {
-    requireOperatorReceiptSignatureFloor(value);
     return governanceActionToWasm(value);
   }
   // Unknown enum values throw HERE, by field name — letting `undefined` cross
