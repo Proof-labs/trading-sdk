@@ -175,12 +175,32 @@ describe("queryAccount", () => {
 });
 
 describe("SetOperatorReceiptRegistry operatorKeys", () => {
+  // A one-key, threshold-1 registry, as a proposal stored before the engine's
+  // signature floor (exchange 2.23.0) still reads back.
   const value = {
     deploymentId: new Uint8Array(32).fill(0xcd),
     epoch: 1n,
     threshold: 1,
     operatorKeys: [new Uint8Array(32).fill(0xb8)],
   };
+  // The smallest registry the engine admits: two keys, threshold 2.
+  const signable = {
+    ...value,
+    threshold: 2,
+    operatorKeys: [
+      new Uint8Array(32).fill(0xb8),
+      new Uint8Array(32).fill(0xb9),
+    ],
+  };
+  const propose = (registry: typeof value) =>
+    encodePayloadBytes({
+      type: "ProposeAdminAction",
+      data: {
+        proposer: new Uint8Array(20),
+        registryVersion: 2n,
+        action: { kind: "SetOperatorReceiptRegistry", value: registry },
+      },
+    });
 
   it("decodes on the proposal read", () => {
     const keys = Array.from(value.operatorKeys[0]);
@@ -208,60 +228,121 @@ describe("SetOperatorReceiptRegistry operatorKeys", () => {
         ],
       }),
     ).toThrow(/threshold 0 is outside 1..=1/);
-    expect(() =>
-      encodePayloadBytes({
-        type: "ProposeAdminAction",
-        data: {
-          proposer: new Uint8Array(20),
-          registryVersion: 2n,
-          action: {
-            kind: "SetOperatorReceiptRegistry",
-            value: { ...value, threshold: 2 },
-          },
-        },
-      }),
-    ).toThrow(/threshold 2 is outside 1..=1/);
+    expect(() => propose({ ...signable, threshold: 3 })).toThrow(
+      /threshold 3 is outside 2..=2/,
+    );
   });
 
   it("refuses a roster that names a key twice", () => {
     expect(() =>
-      encodePayloadBytes({
-        type: "ProposeAdminAction",
-        data: {
-          proposer: new Uint8Array(20),
-          registryVersion: 2n,
-          action: {
-            kind: "SetOperatorReceiptRegistry",
-            value: {
-              ...value,
-              operatorKeys: [value.operatorKeys[0], value.operatorKeys[0]],
-            },
-          },
-        },
+      propose({
+        ...signable,
+        operatorKeys: [value.operatorKeys[0], value.operatorKeys[0]],
       }),
     ).toThrow(/operatorKeys\[1\] duplicates an earlier key/);
   });
 
   it("round-trips through decodeSigningMessage", () => {
-    const payload = encodePayloadBytes({
-      type: "ProposeAdminAction",
-      data: {
-        proposer: new Uint8Array(20),
-        registryVersion: 2n,
-        action: { kind: "SetOperatorReceiptRegistry", value },
-      },
-    });
     const decoded = decodeSigningMessage(
       signingMessage(
         new Uint8Array(32),
         ActionType.ProposeAdminAction,
         0n,
-        payload,
+        propose(signable),
       ),
     );
     expect(decoded.decodeError).toBeNull();
     expect(decoded.action?.data).toMatchObject({
-      action: { kind: "SetOperatorReceiptRegistry", value },
+      action: { kind: "SetOperatorReceiptRegistry", value: signable },
+    });
+  });
+});
+
+describe("SetOperatorReceiptRegistry signature floor (DEC-254)", () => {
+  // The engine refuses a threshold below two, or a roster of fewer than two
+  // keys, at propose with code 61; the SDK refuses both before signing.
+  const keys = (n: number) =>
+    Array.from({ length: n }, (_, i) => new Uint8Array(32).fill(0xa0 + i));
+  const registry = (threshold: number, operatorKeys: Uint8Array[]) => ({
+    deploymentId: new Uint8Array(32).fill(0xcd),
+    epoch: 2n,
+    threshold,
+    operatorKeys,
+  });
+  const propose = (threshold: number, operatorKeys: Uint8Array[]) =>
+    encodePayloadBytes({
+      type: "ProposeAdminAction",
+      data: {
+        proposer: new Uint8Array(20),
+        registryVersion: 2n,
+        action: {
+          kind: "SetOperatorReceiptRegistry",
+          value: registry(threshold, operatorKeys),
+        },
+      },
+    });
+
+  it("refuses threshold 1 before signing", () => {
+    expect(() => propose(1, keys(3))).toThrow(
+      /threshold 1 is outside 2..=3: the engine refuses a threshold below its signature floor of 2 \(DEC-254\)/,
+    );
+    expect(() => propose(0, keys(3))).toThrow(/threshold 0 is outside 2..=3/);
+  });
+
+  it("accepts threshold 2", () => {
+    expect(propose(2, keys(3))).toBeInstanceOf(Uint8Array);
+  });
+
+  it("accepts a threshold equal to the roster length", () => {
+    expect(propose(3, keys(3))).toBeInstanceOf(Uint8Array);
+  });
+
+  it("refuses a threshold one above the roster length", () => {
+    expect(() => propose(4, keys(3))).toThrow(/threshold 4 is outside 2..=3/);
+  });
+
+  it("refuses a one-key roster at any threshold", () => {
+    expect(() => propose(1, keys(1))).toThrow(
+      /needs at least 2 operatorKeys, got 1/,
+    );
+  });
+
+  it("refuses an approval that carries threshold 1", () => {
+    expect(() =>
+      encodePayloadBytes({
+        type: "ApproveAdminAction",
+        data: {
+          approver: new Uint8Array(20),
+          proposalId: 7n,
+          registryVersion: 2n,
+          threshold: 2,
+          proposer: new Uint8Array(20),
+          createdHeight: 1n,
+          createdMs: 1n,
+          expiryMs: 2n,
+          action: {
+            kind: "SetOperatorReceiptRegistry",
+            value: registry(1, keys(2)),
+          },
+          contentHash: new Uint8Array(32),
+        },
+      }),
+    ).toThrow(/threshold 1 is outside 2..=2/);
+  });
+
+  it("still reads a stored threshold-1 proposal", () => {
+    expect(
+      decodeAdminAction({
+        SetOperatorReceiptRegistry: [
+          Array(32).fill(0xcd),
+          2,
+          1,
+          keys(2).map((k) => Array.from(k)),
+        ],
+      }),
+    ).toEqual({
+      kind: "SetOperatorReceiptRegistry",
+      value: registry(1, keys(2)),
     });
   });
 });

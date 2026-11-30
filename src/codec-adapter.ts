@@ -293,7 +293,11 @@ function validateVoidEvent(action: VoidEvent): void {
 }
 
 /** The quorum must be reachable and the roster duplicate-free: threshold in
- *  `1..=operatorKeys.length`, every key 32 bytes and named once. */
+ *  `1..=operatorKeys.length`, every key 32 bytes and named once. Reads and
+ *  the content hash apply this shape check only, so a proposal stored before
+ *  the engine's signature floor (exchange 2.23.0) still decodes; a payload
+ *  about to be signed is also held to the floor
+ *  (`requireOperatorReceiptSignatureFloor`). */
 function validateSetOperatorReceiptRegistry(
   registry: SetOperatorReceiptRegistry,
 ): void {
@@ -317,6 +321,35 @@ function validateSetOperatorReceiptRegistry(
       );
     }
     seen.add(hex);
+  }
+}
+
+/** DEC-254: the engine's signature floor for the operator receipt registry. */
+const OPERATOR_RECEIPT_SIGNATURE_FLOOR = 2;
+
+/** The engine refuses, at propose and with code 61 (`InvalidAdminAction`), a
+ *  registry with fewer than two operator keys or a threshold outside
+ *  `2..=operatorKeys.length` (DEC-254). A propose or approve payload naming
+ *  such a registry is refused here, before it is signed. */
+function requireOperatorReceiptSignatureFloor(action: unknown): void {
+  const v = action as { kind?: unknown; value?: unknown } | null;
+  if (v?.kind !== "SetOperatorReceiptRegistry") return;
+  const registry = v.value as SetOperatorReceiptRegistry;
+  const floor = OPERATOR_RECEIPT_SIGNATURE_FLOOR;
+  const n = registry.operatorKeys.length;
+  if (n < floor) {
+    throw new Error(
+      `setOperatorReceiptRegistry needs at least ${floor} operatorKeys, got ${n}: the engine refuses a roster below its signature floor of ${floor} (DEC-254)`,
+    );
+  }
+  if (
+    !Number.isInteger(registry.threshold) ||
+    registry.threshold < floor ||
+    registry.threshold > n
+  ) {
+    throw new Error(
+      `setOperatorReceiptRegistry threshold ${registry.threshold} is outside ${floor}..=${n}: the engine refuses a threshold below its signature floor of ${floor} (DEC-254) or above the number of operatorKeys`,
+    );
   }
 }
 
@@ -383,6 +416,7 @@ function convertValue(camelKey: string, value: unknown): unknown {
   // (`AdminAction` on propose/approve, `EmergencyAction` on emergency).
   // ExecInsuranceFund's `action` is already canonical bytes.
   if (camelKey === "action" && !(value instanceof Uint8Array)) {
+    requireOperatorReceiptSignatureFloor(value);
     return governanceActionToWasm(value);
   }
   // Unknown enum values throw HERE, by field name — letting `undefined` cross

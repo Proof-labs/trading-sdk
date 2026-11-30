@@ -1389,12 +1389,15 @@ export interface SetOperatorReceiptRegistry {
   deploymentId: Uint8Array;
   /** Registry epoch the votes pin to; strictly increases per rotation. */
   epoch: bigint;
-  /** *m* — distinct operator members required; 1..=roster length. */
+  /** *m* — distinct operator members required; 2..=roster length. The
+   *  engine refuses a threshold below its signature floor of two at propose
+   *  (code 61, DEC-254), so the SDK refuses one before signing. A proposal
+   *  read still decodes 1..=roster length. */
   threshold: number;
   /** The *n* operators' ed25519 verification keys (32 bytes each), in
    *  registry index order. Each is one operator's only identity: it signs
-   *  the operator's votes, pause votes and payout records. Non-empty and
-   *  duplicate-free. */
+   *  the operator's votes, pause votes and payout records. At least two
+   *  (the signature floor) and duplicate-free. */
   operatorKeys: Uint8Array[];
 }
 

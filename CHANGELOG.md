@@ -116,6 +116,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **TypeScript and Python:** proposing or approving a
+  `SetOperatorReceiptRegistry` refuses, before signing, a roster of fewer
+  than two operator keys or a threshold outside `2..=operatorKeys.length`
+  (`operator_keys` in Python). The engine refuses both at propose with code
+  61 `InvalidAdminAction` (DEC-254, exchange 2.23.0), so the SDK no longer
+  signs a proposal it can only lose. Python now also refuses a key that is
+  not 32 bytes or is named twice, as TypeScript did. Proposal reads, decoded
+  signing messages and the proposal content hash still accept a threshold of
+  1, so a proposal stored before the floor still reads (#539).
 - Python order results reject malformed or out-of-range integer attributes,
   a non-string `unfilled` reason and non-string order lists as
   `OrderResultUnreadable`, preserving the executed transaction's hash for

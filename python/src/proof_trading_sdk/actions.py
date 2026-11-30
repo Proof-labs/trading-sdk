@@ -1391,8 +1391,48 @@ def _check_bridge_payout_config(config: Any) -> None:
         raise ValueError("SetBridgePayoutConfig ops_wallet must differ from payout_multisig")
 
 
+_OPERATOR_RECEIPT_SIGNATURE_FLOOR = 2
+"""DEC-254: the engine's signature floor for the operator receipt registry."""
+
+
+def _check_operator_receipt_registry(value: Any) -> None:
+    """The engine refuses, at propose and with code 61 (InvalidAdminAction),
+    a registry with fewer than two operator keys or a threshold outside
+    ``2..=len(operator_keys)`` (DEC-254). Every key is 32 bytes and named
+    once."""
+    registry = _fields_of("SetOperatorReceiptRegistry", value)
+    floor = _OPERATOR_RECEIPT_SIGNATURE_FLOOR
+    keys = registry.get("operator_keys")
+    if not isinstance(keys, (list, tuple)):
+        raise ValueError("SetOperatorReceiptRegistry operator_keys must be a list of 32-byte keys")
+    if len(keys) < floor:
+        raise ValueError(
+            f"SetOperatorReceiptRegistry needs at least {floor} operator_keys, got {len(keys)}: "
+            f"the engine refuses a roster below its signature floor of {floor} (DEC-254)"
+        )
+    threshold = registry.get("threshold")
+    if isinstance(threshold, bool) or not isinstance(threshold, int) or not floor <= threshold <= len(keys):
+        raise ValueError(
+            f"SetOperatorReceiptRegistry threshold {threshold!r} is outside {floor}..={len(keys)}: "
+            f"the engine refuses a threshold below its signature floor of {floor} (DEC-254) "
+            "or above the number of operator_keys"
+        )
+    seen: set[bytes] = set()
+    for index, key in enumerate(keys):
+        try:
+            raw = bytes(key) if isinstance(key, (bytes, bytearray, list, tuple)) else None
+        except (TypeError, ValueError):
+            raw = None
+        if raw is None or len(raw) != 32:
+            raise ValueError(f"SetOperatorReceiptRegistry operator_keys[{index}] must be 32 bytes")
+        if raw in seen:
+            raise ValueError(f"SetOperatorReceiptRegistry operator_keys[{index}] duplicates an earlier key")
+        seen.add(raw)
+
+
 _ADMIN_ACTION_CHECKS = {
     "SetBridgePayoutConfig": _check_bridge_payout_config,
+    "SetOperatorReceiptRegistry": _check_operator_receipt_registry,
     "SetDepositReceiptLimit": _check_deposit_receipt_limit,
     "SetWithdrawalPolicy": _check_withdrawal_policy,
 }

@@ -435,3 +435,45 @@ def test_sign_requires_a_signing_time():
     with pytest.raises(TypeError):
         VoteWithdrawalPaid.sign(key.signer(), 1, VAULT, 1, DEPLOYMENT, CHAIN, 2)
     assert key.signed == []
+
+def _registry_proposal(threshold, operator_keys):
+    return actions.ProposeAdminAction(
+        proposer=b"\x01" * 20,
+        registry_version=1,
+        action={
+            "SetOperatorReceiptRegistry": {
+                "deployment_id": DEPLOYMENT,
+                "epoch": 2,
+                "threshold": threshold,
+                "operator_keys": operator_keys,
+            }
+        },
+    )
+
+
+_OPERATOR_KEYS = [bytes([0xA0 + i]) * 32 for i in range(3)]
+
+
+@pytest.mark.parametrize(
+    "threshold, operator_keys, error",
+    [
+        (1, _OPERATOR_KEYS, r"threshold 1 is outside 2\.\.=3: the engine refuses a threshold below its signature floor of 2 \(DEC-254\)"),
+        (0, _OPERATOR_KEYS, r"threshold 0 is outside 2\.\.=3"),
+        (4, _OPERATOR_KEYS, r"threshold 4 is outside 2\.\.=3"),
+        (True, _OPERATOR_KEYS, r"threshold True is outside 2\.\.=3"),
+        (1, _OPERATOR_KEYS[:1], r"needs at least 2 operator_keys, got 1"),
+        (2, [_OPERATOR_KEYS[0], _OPERATOR_KEYS[0]], r"operator_keys\[1\] duplicates an earlier key"),
+        (2, [_OPERATOR_KEYS[0], b"\x02" * 31], r"operator_keys\[1\] must be 32 bytes"),
+    ],
+)
+def test_a_receipt_registry_proposal_holds_the_signature_floor(threshold, operator_keys, error):
+    """The engine refuses a registry below the DEC-254 signature floor at
+    propose with 61; the SDK refuses it before signing."""
+    with pytest.raises(ValueError, match=error):
+        _registry_proposal(threshold, operator_keys)
+
+
+@pytest.mark.parametrize("threshold", [2, 3])
+def test_a_receipt_registry_proposal_from_the_floor_to_the_roster_encodes(threshold):
+    _, payload = actions.encode_action(_registry_proposal(threshold, _OPERATOR_KEYS))
+    assert payload
