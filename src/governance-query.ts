@@ -8,13 +8,17 @@ import type {
   ProposalStatus,
   NodeVersion,
   PendingUpgradePlan,
+  FundLimits,
   LiquidationConfig,
   LiquidationConfigInfo,
   AuthoritiesSnapshot,
   UpgradesInfo,
 } from "./types.js";
 import { adminActionFromWasm } from "./codec-adapter.js";
-import { INITIAL_TAKEOVER_DISCOUNT_BPS } from "./liquidation-config.js";
+import {
+  INITIAL_FUND_LIMITS,
+  INITIAL_TAKEOVER_DISCOUNT_BPS,
+} from "./liquidation-config.js";
 import { getWasm } from "./wasm-loader.js";
 
 const actionEncoder = new Encoder({ useBigInt64: true });
@@ -161,14 +165,15 @@ function toArray(value: unknown, field: string): unknown[] {
 }
 
 /// A `LiquidationConfig` as `[targetRatioBps, [numerator, denominator],
-/// partialPenaltyBps, maxBookOrders, maxCommittedFills, takeoverDiscountBps?]`.
-/// Every newtype is its bare integer; a record without the takeover discount
-/// decodes with the engine's initial value.
+/// partialPenaltyBps, maxBookOrders, maxCommittedFills, takeoverDiscountBps?,
+/// [fundGrossLimitBps, fundMarketLimitBps]?]`. Every newtype is its bare
+/// integer; a record without a trailing field decodes with the engine's
+/// initial value for it.
 function decodeLiquidationConfigTuple(
   value: unknown,
   name: string,
 ): LiquidationConfig {
-  const c = toTupleBetween(value, name, 5, 6);
+  const c = toTupleBetween(value, name, 5, 7);
   const threshold = toTuple(c[1], `${name}.fullCloseThreshold`, 2);
   const field = (part: string) => `${name}.${part}`;
   return {
@@ -184,6 +189,16 @@ function decodeLiquidationConfigTuple(
       c.length > 5
         ? toU32(c[5], field("takeoverDiscountBps"))
         : INITIAL_TAKEOVER_DISCOUNT_BPS,
+    fundLimits:
+      c.length > 6 ? decodeFundLimits(c[6], name) : { ...INITIAL_FUND_LIMITS },
+  };
+}
+
+function decodeFundLimits(value: unknown, name: string): FundLimits {
+  const limits = toTuple(value, `${name}.fundLimits`, 2);
+  return {
+    grossBps: toU32(limits[0], `${name}.fundLimits.grossBps`),
+    marketBps: toU32(limits[1], `${name}.fundLimits.marketBps`),
   };
 }
 
@@ -281,20 +296,46 @@ export function decodeAdminAction(
   value: unknown,
   field = "action",
 ): DecodedAdminAction {
+  const result = readAdminAction(value, field);
+  if (!result.readable) {
+    throw new Error(`governance decode: ${field}: ${result.reason}`);
+  }
+  return result.action;
+}
+
+/** Decode a proposal's action, or `readable: false` when the core cannot read its
+ *  layout (an action stored under an earlier wire shape, or a variant this
+ *  build's wire does not have). Every check after the core's decode still
+ *  throws: a readable action that fails validation is malformed, not old. */
+function readAdminAction(
+  value: unknown,
+  field: string,
+):
+  | { readable: true; action: DecodedAdminAction }
+  | { readable: false; reason: string } {
+  // Outside the try: a core that is not loaded is a setup error, not an
+  // unreadable action.
+  const wasm = getWasm();
+  let decoded: unknown;
   try {
-    const wasm = getWasm();
-    const action = adminActionFromWasm(
-      wasm.decode_read(
-        wasm.ReadKind.AdminAction,
-        actionEncoder.encode(integral(value)),
-      ),
+    decoded = wasm.decode_read(
+      wasm.ReadKind.AdminAction,
+      actionEncoder.encode(integral(value)),
     );
+  } catch (e) {
+    return {
+      readable: false,
+      reason: e instanceof Error ? e.message : String(e),
+    };
+  }
+  try {
+    const action = adminActionFromWasm(decoded);
     // The core decodes every variant the pinned wire knows; one this SDK has
     // no row for would otherwise reach a caller as an unknown `kind`.
     if (!Object.hasOwn(ACTION_TAG_BY_KIND, action.kind)) {
       throw new Error(`unknown admin action: ${action.kind}`);
     }
-    return action;
+    return { readable: true, action };
   } catch (e) {
     throw new Error(
       `governance decode: ${field}: ${e instanceof Error ? e.message : String(e)}`,
@@ -367,8 +408,14 @@ export function decodeProposalDisplayInfo(
   }
   const fields = toTuple(raw, at, 15);
   const actionTag = toU8(fields[11], `${at}.actionTag`);
-  const action =
-    fields[12] == null ? null : decodeAdminAction(fields[12], `${at}.action`);
+  // An action the core cannot read is `null`, as the engine reports one whose
+  // stored bytes no longer decode: a proposal stored under the previous wire
+  // layout, or one this build's wire does not have, must not throw the whole
+  // page. `null` is never rendered as an operation; the tag, bytes and hash
+  // stay for offline verification.
+  const read =
+    fields[12] == null ? null : readAdminAction(fields[12], `${at}.action`);
+  const action = read?.readable ? read.action : null;
   if (action !== null) {
     const expectedActionTag = ACTION_TAG_BY_KIND[action.kind];
     if (actionTag !== expectedActionTag) {
@@ -395,6 +442,7 @@ export function decodeProposalDisplayInfo(
     expiryMs: toU64(fields[10], `${at}.expiryMs`),
     actionTag,
     action,
+    actionError: read?.readable === false ? read.reason : null,
     // Variable length by nature — it is the stored action payload, whose
     // size depends on the operation. Still element-validated.
     actionCanonicalBytes: toBytes(fields[13], `${at}.actionCanonicalBytes`),
@@ -430,15 +478,15 @@ const AUTHORITIES_FIELDS = [
   "oracle",
   null,
   "custody",
-  "marketParams",
+  null,
   null,
 ] as const;
 
 /**
  * Decode the engine's six-field `AuthoritiesSnapshot`. Fails closed on any
  * other shape: a partially decoded set would present a missing authority as
- * an empty one. The retired composite-feeder and scheduled-operations slots
- * are validated and dropped.
+ * an empty one. The retired composite-feeder, market-parameters and
+ * scheduled-operations slots are validated and dropped.
  */
 export function decodeAuthoritiesSnapshot(raw: unknown): AuthoritiesSnapshot {
   const fields = toTuple(raw, "authorities", AUTHORITIES_FIELDS.length);

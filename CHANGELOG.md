@@ -7,51 +7,156 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
+  `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
+  `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is
+  not a map keyed by field name, or a name that is not a string (a status
+  sent as the integer 0, for example), refuses the whole read.
+
 ### Changed
 
-- **Breaking, all SDKs (needs proof-wire 14):** `RecordWithdrawalPayout` is
-  signed by the recording operator's registry key instead of an envelope
-  signer named as the lease holder: `holder` is gone, and the record carries
-  `deploymentId`, `chainId` and `signature`. Build it with
-  `signRecordWithdrawalPayout` / `RecordWithdrawalPayout.sign`.
-- **Breaking, all SDKs:** `SetOperatorReceiptRegistry` carries only
-  `operatorKeys`, one per operator; TypeScript refuses a key named twice.
-- **Rust and the conformance runners:** proof-wire is pinned to the wire 14
-  pre-merge mirror of exchange #1450 by full commit hash.
-- **Breaking, all SDKs, bridge operators:** every bridge-operator message
-  signs its time. The five messages end in one signed tail, `deploymentId`,
-  `chainId`, `registryEpoch` and `signedAtMs` (`signed_at_ms`, 8 bytes
-  big-endian), and every payload carries `signedAtMs` between
-  `registryEpoch` and `signature`. The pause vote's body is now empty: its
-  time moved into the tail, so `VotePauseBridge` lists `signedAtMs` after
-  `registryEpoch`.
-  - TypeScript: `BridgeBinding.signedAtMs` is required: pass the latest
-    committed block's time, since the wall clock runs ahead of block time and
-    the engine refuses a message signed after its block;
-    `signVotePauseBridge(signer, binding)` drops its separate time argument.
-    `bridgeMessagePreimage` takes a `SignedBridgeBinding`.
-  - Rust: `BridgeBinding` carries `signed_at_ms`;
-    `sign_vote_pause_bridge(signer, binding)` drops its separate argument and
-    `BridgeMessage::PauseBridge` holds only the binding.
-  - Python: each `.sign` and each `*_message` builder takes `signed_at_ms`
-    as a required last argument (the latest committed block's time), and `vote_pause_bridge_message` and
-    `VotePauseBridge.sign` take the binding first.
-  - The engine refuses a message signed after the executing block, 24 hours
-    or more before it, or at or before the bridge's last unpause (codes 146
-    and 148, carrying proof-wire's `SignedTimeRefusal`), and a stored vote
-    stops counting 24 hours after its signing time or once an unpause
-    postdates it.
+- **Breaking (Rust, `proof-sdk-rs`):** `PredictionSettled` and `ConditionMet`
+  gain `fund_charged`, the part of the settlement loss the pool's insurance
+  fund paid for the owner; 0 when the engine did not report it, as on blocks
+  before proof-wire 14. A struct literal of either type needs the field.
+- **Breaking (Python):** a transaction the engine refused is returned with its
+  non-zero `code` instead of raising `EngineError`, as in TypeScript and Rust.
+- **Breaking (Rust):** `UnfilledReason` is the SDK's own open enum,
+  `Known(<wire reason>)` or `Other(String)`, so a reason newer than the SDK
+  still reads. `PlacementOutcome` and `OrderPlacement` are no longer `Copy`.
+- **Breaking (Rust):** `Error::OrderResultUnreadable` carries only the
+  receipt; the event that did not parse is in `receipt.events`.
 
-- **Breaking, TypeScript and Python:** the authorities read no longer exposes the retired
-  composite-feeder and scheduled-operations lists. `AuthoritiesSnapshot` carries
-  `relayer`, `oracle`, `custody` and `marketParams` (`market_params` in Python);
-  the engine's six-slot response is still checked in full and the two retired
-  slots are dropped. `AuthorityDomain` no longer offers `CexComposite` or
-  `ScheduledOps`; an `UpdateAuthoritySet` naming either decodes as
-  `RetiredAuthoritySetUpdate` and `isSubmittableAdminAction` rejects it; Python's
-  `is_submittable_admin_action` and the proposal builders refuse it too. The
-  wire format is unchanged, and the Rust crates keep proof-wire's six-field
-  `AuthoritiesSnapshot` until proof-wire changes.
+### Fixed
+
+- Python order results reject malformed or out-of-range integer attributes,
+  a non-string `unfilled` reason and non-string order lists as
+  `OrderResultUnreadable`, preserving the executed transaction's hash for
+  reconciliation.
+
+## [17.0.0] — 2026-11-30
+
+npm only: a MAJOR on proof-wire 15.0.0 (exchange 2.30.0, protocol 18.0).
+The relayer key's single-key and single-signer actions leave the wire, the
+admin `CreateMarket`, `CreateEvent` and `AttachConditional` payloads carry no
+`signer`, and the event oracle source `RelayerAttested` is `QuorumAttested`.
+Web Admin and the indexer need it before DevNet activates protocol 18.0: it
+decodes event records the 18.0 migration rewrites under the new name, and
+reads a proposal action it cannot decode as `action: null`. The Rust and
+Python entries above stay under [Unreleased].
+
+### Added
+
+- **TypeScript:** `ExchangeClient.queryHoldingSteps(owners, filters)` reads
+  an account's holdings at fixed steps from the bucketed position read
+  (`GET /v1/history/positions/{owner}?interval=…&transitions=true`) in one
+  request: several owners, optional `markets`, `fromMs`/`toMs`, `stepMs`,
+  `limit` and `cursor`. Each `HoldingStep` carries owner, market, side (or
+  `null`), size, entry price, block height and time, and `kind` — `"step"`
+  for a market's last snapshot in a step, `"close"` at the exact snapshot of
+  a held→flat change, `"open"` at the first sampled snapshot after a
+  flat→held change. `HoldingStep` is a union on `kind`
+  (`HoldingStepStep`, `HoldingStepOpen`, `HoldingStepClose`): a `close` has
+  `side: null` and `size: "0"`, an `open` always has a side. With `markets`,
+  a read over the server's 20,000 owner × market × step probe budget is
+  refused before fetching. `holdingStepOwners`, `holdingStepSearchParams` and
+  `decodeHoldingStepPage` are exported. Needs Proof-labs/indexer#475 (after
+  #474) deployed.
+- **Version 2 account, all three SDKs:** reads `GET /v2/account/{owner}`
+  through the gateway (needs api-gateway 16.1.0) and decodes proof-wire's
+  map-encoded `query_v2::Account`. Each position carries `valuation_price`, the
+  exact micro-USDC valuation reference, and `book_restricted`, a boolean for
+  conditionals only; both read as null when an older node omits them. A
+  position's `stale` names why it is valued at its last accepted price (null
+  when live); `unpriced` lists positions with no price, left out of the
+  totals, and `totals_complete` is false while any exist. A
+  positional v1 account is refused. Returns `{ height, account }` with the same
+  response's height; missing or malformed heights fail. Existing account methods
+  are unchanged.
+  - **TypeScript:** `queryAccountV2(ownerHex?)` returning `AccountSnapshot | null`;
+    height must be a safe nonnegative integer.
+  - **Python:** `ExchangeClient.account_v2(owner=None)`.
+  - **Rust (`proof-sdk-rs`):** `InfoClient::account_v2` returning `AccountSnapshot`;
+    the core exports
+    `query::decode_account_view`, `AccountView` and `PositionSummary`.
+- **Engine error codes, all three SDKs:** 158 `DirectCustodyClosed` (a direct
+  `Deposit` or `Withdraw` on a chain with an operator receipt registry) and 159
+  `EventSettlesByQuorum` (a `ResolveEvent` for an event no `MarketOracle` rule
+  decides).
+
+### Changed
+
+- **Breaking wire, all three SDKs:** follows the major wire release that
+  retires the relayer key: proof-wire 15.0.0 (exchange 2.30.0, protocol
+  18.0, [exchange#1632](https://github.com/Proof-labs/exchange/pull/1632)).
+  - The admin actions `CreateMarket`, `CreateEvent` and `AttachConditional`
+    name no `signer`: the quorum is the authorization. The content hash of
+    every proposal carrying one changes (re-pinned to the engine's goldens),
+    and a 17.0 action that still carries the signer no longer decodes.
+  - TypeScript: a proposal whose action the core cannot read (stored under
+    the 17.0 layout, or a variant this wire does not have) reads with
+    `action: null`, as the engine reports one, instead of throwing the whole
+    proposals page; its tag, canonical bytes and content hash are kept, and the new
+    `actionError` names the decode failure. This
+    lets the SDK deploy before the 18.0 activation. `decodeAdminAction` still
+    throws, and a readable action that fails validation still throws.
+  - The event oracle source `RelayerAttested` is `QuorumAttested`, in the
+    TypeScript `EventOracleSource` (`kind: "QuorumAttested"`) and the version 2
+    markets snapshot (`resolutionSource.type: "QuorumAttested"`, wire
+    `quorum_attested`). Records stored under the earlier name decode as the
+    new one.
+  - Error code 13 is `UnauthorizedSigner` ("the signer is not on the key list
+    this action requires"), renamed from `UnauthorizedRelayer`.
+  - The market-parameters authority list (`MarketParams`, list 5) is retired:
+    an `UpdateAuthoritySet` naming it decodes but is not submittable, like
+    `CexComposite` and `ScheduledOps`. The authorities read drops its always
+    empty slot: `marketParams` (TypeScript) and `market_params` (Python) leave
+    `AuthoritiesSnapshot`.
+  - TypeScript `MarketSettingsChange` is its own interface (it was
+    `UpdateMarketFees` without `signer`); the fields are unchanged.
+
+- Docs: orders, cancels and position triggers need a nonce within 2 minutes
+  before and 1 minute after block time, from the engine release with
+  Proof-labs/exchange#1649. Other actions keep 2 days before and 1 day after.
+
+### Removed
+
+- **Breaking wire, all three SDKs:** the retired single-key and single-signer
+  action bytes 0x07 `CreateMarket`, 0x09 `ConfirmDeposit`, 0x0A
+  `ConfirmWithdrawal`, 0x0B `FailWithdrawal`, 0x10 `UpdateMarketFees`, 0x13
+  `SetAccountFeeOverride` and 0x15 `FailDeposit` no longer encode or decode.
+  Market creation, market settings and account fee overrides go through
+  `ProposeAdminAction` with the admin actions of the same names; bridge
+  operator votes replace the custody actions. TypeScript drops the
+  `ActionType` entries, the `OperatorAction` arms and the `ConfirmDeposit`,
+  `ConfirmWithdrawal`, `FailWithdrawal` and `UpdateMarketFees` types; Python
+  drops the `ConfirmDeposit`, `ConfirmWithdrawal`, `FailWithdrawal`,
+  `CreateMarket` and `UpdateMarketFees` builders.
+- Error codes 70 (`AdminActionRequiresProposal`) and 76
+  (`WithdrawalTerminalGated`) are retired and decode as unknown; neither is
+  reassigned.
+
+### Fixed
+
+- **TypeScript and Python:** proposing or approving a
+  `SetOperatorReceiptRegistry` refuses, before signing, a roster of fewer
+  than two operator keys or a threshold outside `2..=operatorKeys.length`
+  (`operator_keys` in Python). The engine refuses both at propose with code
+  61 `InvalidAdminAction` (DEC-254, exchange 2.23.0), so the SDK no longer
+  signs a proposal it can only lose. Python now also refuses a key that is
+  not 32 bytes or is named twice, as TypeScript did. Proposal reads, decoded
+  signing messages and the proposal content hash still accept a threshold of
+  1, so a proposal stored before the floor still reads (#539).
+
+## [16.0.0] — 2026-11-26
+
+npm only: a MAJOR on proof-wire 14.0.0 (exchange 2.29.0, protocol 17.0).
+Bridge operators sign votes under the vote model, the receipt and payout-lease
+surfaces are gone, and a liquidation configuration carries the insurance
+fund's limits, which the SDK must decode once an engine on protocol 17.0
+stores them. The Rust and Python entries above stay under [Unreleased].
 
 ### Added
 
@@ -156,31 +261,80 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`RelayerAttested`, or no source) from its settlement time; a price event
   still waits for its resolution window to close. No code change: the SDK
   never restricted `SettleEvent` to price events.
-- **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
-  `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
-  `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is
-  not a map keyed by field name, or a name that is not a string (a status
-  sent as the integer 0, for example), refuses the whole read.
 
 ### Changed
 
-- **Breaking (Python):** a transaction the engine refused is returned with its
-  non-zero `code` instead of raising `EngineError`, as in TypeScript and Rust.
-- **Breaking (Rust):** `UnfilledReason` is the SDK's own open enum,
-  `Known(<wire reason>)` or `Other(String)`, so a reason newer than the SDK
-  still reads. `PlacementOutcome` and `OrderPlacement` are no longer `Copy`.
-- **Breaking (Rust):** `Error::OrderResultUnreadable` carries only the
-  receipt; the event that did not parse is in `receipt.events`.
-
-### Fixed
-
-- Python order results reject malformed or out-of-range integer attributes,
-  a non-string `unfilled` reason and non-string order lists as
-  `OrderResultUnreadable`, preserving the executed transaction's hash for
-  reconciliation.
+- **Breaking, all SDKs (needs proof-wire 14):** `RecordWithdrawalPayout` is
+  signed by the recording operator's registry key instead of an envelope
+  signer named as the lease holder: `holder` is gone, and the record carries
+  `deploymentId`, `chainId` and `signature`. Build it with
+  `signRecordWithdrawalPayout` / `RecordWithdrawalPayout.sign`.
+- **Breaking, all SDKs:** `SetOperatorReceiptRegistry` carries only
+  `operatorKeys`, one per operator; TypeScript refuses a key named twice.
+- **Rust and the conformance runners:** proof-wire is pinned by full commit
+  hash to `0f6231a`, the v14.0.0 tag commit on Proof-labs/wire (exchange
+  release 2.29.0, protocol 17.0).
+- **Breaking, all SDKs (needs proof-wire 14):** a liquidation configuration
+  carries `fundLimits` (`fund_limits` in Rust and Python): the most gross
+  notional a pool's insurance fund holds after a takeover, `grossBps` over all
+  its markets and `marketBps` on one, in basis points of the fund's equity.
+  `marketBps` must be above zero and at most `grossBps`.
+  - `SetLiquidationConfig` always encodes seven fields: a configuration
+    without `fundLimits` encodes the initial 10,000 and 5,000, so its bytes
+    and its proposal content hash change. The engine before proof-wire 14
+    refuses the longer array.
+  - The `GET /v1/liquidation-config` read and a proposal's decoded
+    `SetLiquidationConfig` accept the seven-field record a proof-wire 14
+    engine stores (all three SDKs refused it before), and a record written
+    before the field reads with the initial limits.
+  - TypeScript: `LiquidationConfig.fundLimits` is optional on input and always
+    set on a decoded read; `validateLiquidationConfig` refuses limits outside
+    the bound. `LiquidationConfigSet` events carry `fundLimits` when the
+    engine reports `fund_gross_limit_bps` and `fund_market_limit_bps`.
+  - Python: `LiquidationConfig.fund_limits` is a `FundLimits`, a new
+    required dataclass field.
+- **TypeScript:** `ConditionalVoidSettledEvent` gains `fundCharged`, decoded
+  the same way (`0n` when absent).
+- **Breaking, all SDKs, bridge operators:** every bridge-operator message
+  signs its time. The five messages end in one signed tail, `deploymentId`,
+  `chainId`, `registryEpoch` and `signedAtMs` (`signed_at_ms`, 8 bytes
+  big-endian), and every payload carries `signedAtMs` between
+  `registryEpoch` and `signature`. The pause vote's body is now empty: its
+  time moved into the tail, so `VotePauseBridge` lists `signedAtMs` after
+  `registryEpoch`.
+  - TypeScript: `BridgeBinding.signedAtMs` is required: pass the latest
+    committed block's time, since the wall clock runs ahead of block time and
+    the engine refuses a message signed after its block;
+    `signVotePauseBridge(signer, binding)` drops its separate time argument.
+    `bridgeMessagePreimage` takes a `SignedBridgeBinding`.
+  - Rust: `BridgeBinding` carries `signed_at_ms`;
+    `sign_vote_pause_bridge(signer, binding)` drops its separate argument and
+    `BridgeMessage::PauseBridge` holds only the binding.
+  - Python: each `.sign` and each `*_message` builder takes `signed_at_ms`
+    as a required last argument (the latest committed block's time), and `vote_pause_bridge_message` and
+    `VotePauseBridge.sign` take the binding first.
+  - The engine refuses a message signed after the executing block, 24 hours
+    or more before it, or at or before the bridge's last unpause (codes 146
+    and 148, carrying proof-wire's `SignedTimeRefusal`), and a stored vote
+    stops counting 24 hours after its signing time or once an unpause
+    postdates it.
+- **Breaking, TypeScript and Python:** the authorities read no longer exposes the retired
+  composite-feeder and scheduled-operations lists. `AuthoritiesSnapshot` carries
+  `relayer`, `oracle`, `custody` and `marketParams` (`market_params` in Python);
+  the engine's six-slot response is still checked in full and the two retired
+  slots are dropped. `AuthorityDomain` no longer offers `CexComposite` or
+  `ScheduledOps`; an `UpdateAuthoritySet` naming either decodes as
+  `RetiredAuthoritySetUpdate` and `isSubmittableAdminAction` rejects it; Python's
+  `is_submittable_admin_action` and the proposal builders refuse it too. The
+  wire format is unchanged, and the Rust crates keep proof-wire's six-field
+  `AuthoritiesSnapshot` until proof-wire changes.
 
 ### Removed
 
+- **Breaking (TypeScript):** `decodeResolutionBalanceSnapshotEvent` and
+  `ResolutionBalanceSnapshotEvent`. proof-wire 14 removed the
+  `resolution_balance_snapshot` event, which only engine releases 2.25.0 to
+  2.28.0 emitted (DevNet only), and its conformance vector is gone.
 - **Breaking, all SDKs:** the receipt and payout-lease surfaces, retired by the
   vote model. Operators sign votes and payout records instead (see Added).
   - Actions: `AuthorizeWithdrawal` (0x24), `ConfirmWithdrawalReceipt` (0x22),

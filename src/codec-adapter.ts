@@ -18,6 +18,9 @@ import {
   Side,
   TimeInForce,
   type AccountInfo,
+  type AccountView,
+  type PositionSummary,
+  type UnpricedPosition,
   type OpenOrder,
   type ActionTypeValue,
   type AdminAction,
@@ -132,8 +135,8 @@ function eventOracleSourceToWasm(
 ): unknown {
   if (src === null || src === undefined) return null;
   switch (src.kind) {
-    case "RelayerAttested":
-      return "RelayerAttested";
+    case "QuorumAttested":
+      return "QuorumAttested";
     case "UnderlyingPriceVsStrike":
       return {
         UnderlyingPriceVsStrike: {
@@ -290,7 +293,12 @@ function validateVoidEvent(action: VoidEvent): void {
 }
 
 /** The quorum must be reachable and the roster duplicate-free: threshold in
- *  `1..=operatorKeys.length`, every key 32 bytes and named once. */
+ *  `1..=operatorKeys.length`, every key 32 bytes and named once. Reads,
+ *  `decodeSigningMessage` and the content hash apply this shape check only,
+ *  so a proposal stored before
+ *  the engine's signature floor (exchange 2.23.0) still decodes; a payload
+ *  about to be signed is also held to the floor
+ *  (`requireOperatorReceiptSignatureFloor`). */
 function validateSetOperatorReceiptRegistry(
   registry: SetOperatorReceiptRegistry,
 ): void {
@@ -314,6 +322,44 @@ function validateSetOperatorReceiptRegistry(
       );
     }
     seen.add(hex);
+  }
+}
+
+/** DEC-254: the engine's signature floor for the operator receipt registry. */
+const OPERATOR_RECEIPT_SIGNATURE_FLOOR = 2;
+
+/** The engine refuses, at propose and with code 61 (`InvalidAdminAction`), a
+ *  registry with fewer than two operator keys or a threshold outside
+ *  `2..=operatorKeys.length` (DEC-254). Apply the floor when preparing a
+ *  new signature. The wire adapter still supports decoding and re-encoding
+ *  transactions signed before the floor. */
+export function requireOperatorReceiptSignatureFloor(
+  action: DecodedAction,
+): void {
+  if (
+    action.type !== "ProposeAdminAction" &&
+    action.type !== "ApproveAdminAction"
+  ) {
+    return;
+  }
+  const v = action.data.action as { kind?: unknown; value?: unknown } | null;
+  if (v?.kind !== "SetOperatorReceiptRegistry") return;
+  const registry = v.value as SetOperatorReceiptRegistry;
+  const floor = OPERATOR_RECEIPT_SIGNATURE_FLOOR;
+  const n = registry.operatorKeys.length;
+  if (n < floor) {
+    throw new Error(
+      `setOperatorReceiptRegistry needs at least ${floor} operatorKeys, got ${n}: the engine refuses a roster below its signature floor of ${floor} (DEC-254)`,
+    );
+  }
+  if (
+    !Number.isInteger(registry.threshold) ||
+    registry.threshold < floor ||
+    registry.threshold > n
+  ) {
+    throw new Error(
+      `setOperatorReceiptRegistry threshold ${registry.threshold} is outside ${floor}..=${n}: the engine refuses a threshold below its signature floor of ${floor} (DEC-254) or above the number of operatorKeys`,
+    );
   }
 }
 
@@ -435,17 +481,14 @@ function convertObject(data: Record<string, unknown>): Record<string, unknown> {
 
 /**
  * Refuse a market creation whose ticker breaks the ticker rule, on every
- * signable shape that creates a market: the direct `CreateMarket` action, and
- * a `CreateMarket` proposed or approved through governance, alone or as an
- * item of an admin `Batch`. Encode direction only: decoding never checks, so
+ * signable shape that creates a market: a `CreateMarket` proposed or approved
+ * through governance, alone or as an item of an admin `Batch`. Encode direction only: decoding never checks, so
  * markets created before the rule still read back. `adminProposalContentHash`
  * does not check either, so the hash of a proposal already on chain can still
  * be recomputed (for example to reject it).
  */
 function validateCreateMarketTickers(action: DecodedAction): void {
-  if (action.type === "CreateMarket") {
-    validateTicker(action.data.ticker ?? "");
-  } else if (
+  if (
     action.type === "ProposeAdminAction" ||
     action.type === "ApproveAdminAction"
   ) {
@@ -560,15 +603,6 @@ export function toWasmFields(action: DecodedAction): {
     listFieldsToWasm(action) ??
     convertObject(action.data as unknown as Record<string, unknown>);
 
-  // `CreateMarket.max_open_interest` is a non-optional u64 in the Rust/WASM
-  // core. The public TS input intentionally accepts omission/null as the
-  // operator-facing spelling of "uncapped", so normalize both before crossing
-  // the serde_wasm_bindgen boundary. This also makes the WASM migration path
-  // emit the same canonical 14-field payload as the current TS codec.
-  if (action.type === "CreateMarket" && fields.max_open_interest == null) {
-    fields.max_open_interest = 0n;
-  }
-
   return {
     actionType,
     fields,
@@ -674,7 +708,7 @@ function governanceActionFromWasm(value: unknown): unknown {
 /** Decode an `EventOracleSource` from serde's `{ Variant: {...} }` / string form. */
 function eventOracleSourceFromWasm(v: unknown): EventOracleSource | null {
   if (v === null || v === undefined) return null;
-  if (v === "RelayerAttested") return { kind: "RelayerAttested" };
+  if (v === "QuorumAttested") return { kind: "QuorumAttested" };
   if (typeof v === "object") {
     const obj = v as Record<string, unknown>;
     if ("UnderlyingPriceVsStrike" in obj) {
@@ -1012,6 +1046,50 @@ export function accountInfoFromWasm(v: unknown): AccountInfo {
     })),
     feesAccrued: a.fees_accrued as bigint,
     volume30dMicroUsdc: a.volume_30d_micro_usdc as bigint,
+  };
+}
+
+/** Field naming only; shared Rust owns v2 account decoding. */
+export function accountViewFromWasm(value: unknown): AccountView {
+  const a = value as WasmRecord;
+  return {
+    balance: a.balance as bigint,
+    equity: a.equity as bigint,
+    totalMm: a.total_mm as bigint,
+    totalIm: a.total_im as bigint,
+    marginRatioBps: (a.margin_ratio_bps ?? null) as bigint | null,
+    bindingScenario: (a.binding_scenario as WasmRecord[]).map((s) => ({
+      eventId: s.event_id as number,
+      branch: s.branch as AccountView["bindingScenario"][number]["branch"],
+    })),
+    feesAccrued: a.fees_accrued as bigint,
+    volume30dMicroUsdc: a.volume_30d_micro_usdc as bigint,
+    cashoutEquity: a.cashout_equity as bigint,
+    positions: (a.positions as WasmRecord[]).map((p): PositionSummary => ({
+      market: p.market as number,
+      side: p.side as PositionSummary["side"],
+      entryPrice: p.entry_price as bigint,
+      size: p.size as bigint,
+      positionEpoch: (p.position_epoch ?? null) as bigint | null,
+      upnlNow: (p.upnl_now ?? null) as bigint | null,
+      mmNow: p.mm_now as bigint,
+      imNow: p.im_now as bigint,
+      pnlIfFires: p.pnl_if_fires as bigint,
+      pnlIfDies: p.pnl_if_dies as bigint,
+      fundingSince: p.funding_since as bigint,
+      adlScore: p.adl_score as bigint,
+      valuationPrice: (p.valuation_price ?? null) as bigint | null,
+      bookRestricted: (p.book_restricted ?? null) as boolean | null,
+      stale: (p.stale ?? null) as PositionSummary["stale"],
+    })),
+    unpriced: (a.unpriced as WasmRecord[]).map((u): UnpricedPosition => ({
+      market: u.market as number,
+      side: u.side as UnpricedPosition["side"],
+      entryPrice: u.entry_price as bigint,
+      size: u.size as bigint,
+      reason: u.reason as UnpricedPosition["reason"],
+    })),
+    totalsComplete: a.totals_complete as boolean,
   };
 }
 
@@ -1441,8 +1519,8 @@ function eventViewFromWasm(v: unknown): EventView {
             strikePrice: source.strike_price as bigint,
             comparison: viewName(VIEW_COMPARISONS, source.comparison),
           }
-        : source.type === "relayer_attested"
-          ? { type: "RelayerAttested" }
+        : source.type === "quorum_attested"
+          ? { type: "QuorumAttested" }
           : { type: "Unknown" },
     attachedConditionals: (e.attached_conditionals as WasmRecord[]).map(
       (a) => ({

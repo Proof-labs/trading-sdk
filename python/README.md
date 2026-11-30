@@ -73,9 +73,10 @@ config = client.liquidation_config()
 print(authorities.relayer, config.sequence, config.config.takeover_discount_bps)
 ```
 
-`authorities()` reads `/v1/admin/authorities` as `AuthoritiesSnapshot`: four
-lists of 20-byte addresses (`relayer`, `oracle`, `custody`, `market_params`);
-the retired composite-feeder and scheduled-operations slots are dropped. Empty
+`authorities()` reads `/v1/admin/authorities` as `AuthoritiesSnapshot`: three
+lists of 20-byte addresses (`relayer`, `oracle`, `custody`); the retired
+composite-feeder, market-parameters and scheduled-operations slots are
+dropped. Empty
 sets are valid; a failed read raises
 instead of returning empty sets. Membership facts do not prove that a proposed
 action is authorized or that the response is authentic.
@@ -83,10 +84,14 @@ action is authorized or that the response is authentic.
 `liquidation_config()` reads `/v1/liquidation-config` as `LiquidationConfigInfo`
 with exact integer `sequence` and typed `config`. The config includes
 `target_ratio_bps`, `full_close_threshold` (numerator/denominator),
-`partial_penalty_bps`, `max_book_orders`, `max_committed_fills`, and
-`takeover_discount_bps`. The two pacing fields remain readable for wire
-compatibility; the engine no longer applies those caps. Legacy five-field
-configs default the takeover discount to 50, matching the canonical wire type.
+`partial_penalty_bps`, `max_book_orders`, `max_committed_fills`,
+`takeover_discount_bps`, and `fund_limits` (`gross_bps` over all markets and
+`market_bps` on one, in basis points of the pool insurance fund's equity). The
+two pacing fields remain readable for wire compatibility; the engine no longer
+applies those caps. A config written before a trailing field existed takes its
+initial value, matching the canonical wire type: five-field configs default the
+takeover discount to 50, and five- or six-field configs default the fund limits
+to 10,000 and 5,000.
 Read decoding preserves numeric facts without enforcing action-admission rules.
 For example, a structurally valid `full_close_threshold` with denominator zero
 is returned unchanged, matching TypeScript. Check the denominator before division;
@@ -541,10 +546,12 @@ unsupported. See [availability](../README.md#setusermarketleverage-availability)
   `SetPositionTriggers`, `CancelPositionTriggers`,
   `SetUserMarketLeverage`, `ApproveAgent`, `RevokeAgent`, `CreateSubAccount`,
   `SubAccountTransfer`, `Deposit`, `Withdraw`, `WithdrawRequest`.
-- **Operator (privileged):** `SubmitOracleObservation`, `CreateMarket`, `UpdateMarketFees`,
-  `ConfirmDeposit`, `ConfirmWithdrawal`, `FailWithdrawal`,
-  `AuthorizeWithdrawal`, `ConfirmWithdrawalReceipt`, `FailWithdrawalReceipt`,
-  `ClaimWithdrawalPayout`, `RecordWithdrawalPayout`, `ResolveEvent`.
+- **Operator (privileged):** `SubmitOracleObservation`, `VoteDeposit`,
+  `VoteWithdrawalPaid`, `VoteWithdrawalPayoutDead`, `VotePauseBridge`,
+  `RecordWithdrawalPayout`, `ResolveEvent`. Markets are created and changed
+  only through governance (`CreateMarket` and `UpdateMarketFees` inside
+  `ProposeAdminAction`); the single-key bytes and the single-signer custody
+  actions are retired.
 - **Governance (admin multisig):** `ProposeAdminAction`, `ApproveAdminAction`,
   `RejectAdminAction`, `EmergencyAdminAction`. Their `action` is the inner
   admin action in its externally tagged wire form:
@@ -697,12 +704,15 @@ The engine maintains a per-account sorted `Vec<u64>` of recent nonces (capacity
 | Condition | Result |
 |-----------|--------|
 | `nonce < block_time - 2 days` | `InvalidNonce` (21) — too old |
+| order, cancel or position trigger with `nonce < block_time - 2 minutes` | `InvalidNonce` (21), too old |
 | `nonce > block_time + 1 day` | `InvalidNonce` (21) — too far future |
+| order, cancel or position trigger with `nonce > block_time + 1 minute` | `InvalidNonce` (21), too far future |
 | `nonce` already in recent set | `InvalidNonce` (21) — replay |
 | recent set full and `nonce <= oldest retained` | `InvalidNonce` (21) — below oldest |
 
-All four map to code 21. Nonces are **burned on success** (the nonce is
-persisted even if the handler fails). Only invalid signatures skip the burn.
+All of these map to code 21. Nonces are **burned on success** (the nonce is
+persisted even if the handler fails). Invalid signatures and rejected nonces
+skip the burn.
 
 ### Thread safety
 
@@ -733,7 +743,9 @@ accepts out-of-order unique nonces within its window and rejects replays.
 - No sequential ordering required — nonces can arrive out of order
 - No sync call needed before the first transaction
 - Thread-safe allocation within one shared allocator instance
-- Wide engine window (+1 day / −2 days) tolerates NTP skew
+- Wide engine window (+1 day / −2 days) tolerates NTP skew, except for orders,
+  cancels and position triggers. They get 2 minutes back and 1 minute ahead,
+  so a client clock 2 minutes behind or 1 minute ahead gets every order refused
 
 ### Finalized account reads
 

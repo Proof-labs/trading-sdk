@@ -115,10 +115,7 @@ export {
   type SubmitOracleObservation,
   type ConfigureOraclePolicy,
   type WithdrawRequest,
-  type ConfirmDeposit,
   type DepositLocator,
-  type ConfirmWithdrawal,
-  type FailWithdrawal,
   type VoteWithdrawalPaid,
   type VoteWithdrawalPayoutDead,
   type VoteDeposit,
@@ -143,6 +140,7 @@ export {
   type AccountFeeOverrideChange,
   type MarketSettingsChange,
   type MarketStatus,
+  type FundLimits,
   type LiquidationConfig,
   type LiquidationConfigInfo,
   type SetLiquidationConfig,
@@ -186,7 +184,6 @@ export {
   type ParkedDepositPage,
   type PendingDeposit,
   type PendingDepositPage,
-  type UpdateMarketFees,
   type SetUserMarketLeverage,
   type GovernanceAction,
   type AdminAction,
@@ -276,6 +273,11 @@ export {
   type PositionTriggerHistoryPage,
   type TriggerMarketHistoryPage,
   type AccountInfo,
+  type AccountView,
+  type AccountSnapshot,
+  type PositionSummary,
+  type UnpricedPosition,
+  type SettlementReferenceUnavailable,
   type PositionInfo,
   type MarketConfig,
   type MarketListing,
@@ -332,6 +334,7 @@ export {
   type MarginOffsetPolicySetEvent,
 } from "./margin-offsets.js";
 export {
+  INITIAL_FUND_LIMITS,
   INITIAL_TAKEOVER_DISCOUNT_BPS,
   MAX_PARTIAL_PENALTY_BPS,
   MAX_TAKEOVER_DISCOUNT_BPS,
@@ -383,10 +386,6 @@ export {
   type VoidSettlementEvent,
 } from "./void-events.js";
 export {
-  decodeResolutionBalanceSnapshotEvent,
-  type ResolutionBalanceSnapshotEvent,
-} from "./resolution-balance-events.js";
-export {
   LIQUIDATION_HISTORY_EVENT_TYPES,
   decodeLiquidationHistoryPage,
   liquidationHistorySearchParams,
@@ -403,6 +402,18 @@ export {
   type OrderSummaryFilters,
   type OrderSummaryPage,
 } from "./order-summaries.js";
+export {
+  decodeHoldingStepPage,
+  holdingStepOwners,
+  holdingStepSearchParams,
+  type HoldingStep,
+  type HoldingStepFilters,
+  type HoldingStepKind,
+  type HoldingStepClose,
+  type HoldingStepOpen,
+  type HoldingStepPage,
+  type HoldingStepStep,
+} from "./holding-steps.js";
 
 export {
   BINARY_PRICE_MAX,

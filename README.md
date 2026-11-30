@@ -21,6 +21,10 @@ actual PLP cash is only its account balance. Do not double-count either field.
 Other endpoints must be bracketed at the same `finalizedHeight` for cross-read
 comparisons; the method does not claim a historical-height query parameter.
 
+`queryAccountV2(ownerHex?)` reads map-encoded valuation, including exact
+`valuationPrice` and nullable `bookRestricted`, as `{ height, account }`. See [account valuation](docs/account-valuation.md)
+for compatibility and Python/Rust equivalents.
+
 `queryAccountState(ownerHex?)` reads exact finalized settled balance and raw
 positions through the gateway, without oracle valuation. Its bigint values are
 not equity, accrued funding, available collateral or authorization. When
@@ -222,6 +226,7 @@ class ExchangeClient {
   queryEventListing(): Promise<EventListing>; // events row by row, with refused rows
   queryMarketsSnapshot(): Promise<MarketsSnapshot>;
   queryAccount(addressHex?: string): Promise<AccountInfo | null>;
+  queryAccountV2(addressHex?: string): Promise<AccountSnapshot | null>;
   queryHealth(): Promise<{ status: string; height: number }>;
   queryOraclePermissions(market: number): Promise<OraclePermissions>;
   queryWithdrawal(id: bigint): Promise<WithdrawalRecord | null>;
@@ -251,6 +256,7 @@ class ExchangeClient {
   queryHistoryPositionsPage(...): Promise<HistoryPositionsPage>;
   queryLiquidationHistory(addressHex?: string, filters?: LiquidationHistoryFilters): Promise<LiquidationHistoryPage>;
   queryOrderSummaries(addressHex?: string, filters?: OrderSummaryFilters): Promise<OrderSummaryPage>;
+  queryHoldingSteps(owners: readonly string[], filters: HoldingStepFilters): Promise<HoldingStepPage>;
 
   // Blocks
   getBlock(height?: number): Promise<Record<string, unknown>>;
@@ -723,8 +729,10 @@ Ordinary-account support remains deferred in [#360](https://github.com/Proof-lab
 
 #### Operator actions (privileged)
 
-`OperatorAction` covers oracle-feeder / relayer-admin actions — e.g.
-`SubmitOracleObservation`, `UpdateMarketFees`, `CreateMarket`. **A trading
+`OperatorAction` covers oracle-feeder, custody and bridge-operator actions — e.g.
+`SubmitOracleObservation`, `Deposit`, `VoteDeposit`. Markets are created and
+changed only through governance (`CreateMarket` and `UpdateMarketFees` inside
+`ProposeAdminAction`). **A trading
 integration never needs these.** Each is gated by a dedicated engine allowlist
 or the market's oracle policy, so codec availability grants nothing without an
 operator-provisioned key. See [AGENTS.md](AGENTS.md) → "Operator actions".
