@@ -510,3 +510,33 @@ def test_a_receipt_registry_proposal_takes_keys_as_lists_of_integers():
     _, payload = actions.encode_action(_registry_proposal(2, keys))
     _, expected = actions.encode_action(_registry_proposal(2, _OPERATOR_KEYS))
     assert payload == expected
+
+
+@dataclasses.dataclass
+class _ReceiptRegistry:
+    deployment_id: bytes
+    epoch: int
+    threshold: int
+    operator_keys: tuple[range, ...]
+
+
+def test_a_receipt_registry_keeps_native_dataclass_and_sequence_inputs():
+    keys = (range(32), range(1, 33))
+    registry = _ReceiptRegistry(DEPLOYMENT, 2, 2, keys)
+    _, expected = actions.encode_action(_registry_proposal(2, tuple(bytes(key) for key in keys)))
+    proposal = actions.ProposeAdminAction(
+        proposer=b"\x01" * 20,
+        registry_version=1,
+        action={"SetOperatorReceiptRegistry": registry},
+    )
+    _, actual = actions.encode_action(proposal)
+    assert actual == expected
+
+    registry.threshold = 1
+    with pytest.raises(ValueError, match=r"threshold 1 is outside 2\.\.=2"):
+        actions.encode_action(proposal)
+
+    registry.threshold = 2
+    registry.operator_keys = (keys[0], keys[0])
+    with pytest.raises(ValueError, match=r"operator_keys\[1\] duplicates an earlier key"):
+        actions.encode_action(proposal)

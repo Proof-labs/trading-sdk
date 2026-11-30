@@ -330,10 +330,9 @@ const OPERATOR_RECEIPT_SIGNATURE_FLOOR = 2;
 
 /** The engine refuses, at propose and with code 61 (`InvalidAdminAction`), a
  *  registry with fewer than two operator keys or a threshold outside
- *  `2..=operatorKeys.length` (DEC-254). The signing entry points in
- *  `codec.ts` refuse a propose or approve payload naming such a registry
- *  before it is signed. `toWasmFields` does not, so `decodeSigningMessage`
- *  still re-encodes a proposal stored before the floor. */
+ *  `2..=operatorKeys.length` (DEC-254). Apply the floor when preparing a
+ *  new signature. The wire adapter still supports decoding and re-encoding
+ *  transactions signed before the floor. */
 export function requireOperatorReceiptSignatureFloor(
   action: DecodedAction,
 ): void {

@@ -7,7 +7,9 @@ import { encode } from "@msgpack/msgpack";
 import { ExchangeClient } from "./client.js";
 import {
   decodeSigningMessage,
+  decodeTx,
   encodePayloadBytes,
+  encodeSignedTx,
   signAndEncode,
 } from "./codec.js";
 import { signingMessage } from "./crypto.js";
@@ -372,7 +374,7 @@ describe("SetOperatorReceiptRegistry signature floor (DEC-254)", () => {
     ).toThrow(/threshold 1 is outside 2..=2/);
   });
 
-  it("decodes the signing message of a stored threshold-1 proposal", () => {
+  it("reads and re-encodes a stored threshold-1 proposal", () => {
     // The bytes a proposal stored before the floor carries: the wire core
     // encodes them, the signing entry points would refuse them.
     const stored = {
@@ -403,6 +405,18 @@ describe("SetOperatorReceiptRegistry signature floor (DEC-254)", () => {
         value: registry(1, keys(2)),
       },
     });
+    const wire = getWasm().sign_and_encode(
+      new Uint8Array(32),
+      actionType,
+      payload,
+      0n,
+      new Uint8Array(32).fill(7),
+    );
+    const tx = decodeTx(wire);
+    expect(tx.action).toEqual(stored);
+    expect(encodeSignedTx(stored, tx.seq, tx.pubkey, tx.signature)).toEqual(
+      wire,
+    );
   });
 });
 

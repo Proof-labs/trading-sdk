@@ -168,7 +168,7 @@ function checkActionType(actionType: number): number {
 /**
  * Encode a signed wire envelope from a pre-computed pubkey + signature.
  * Most callers should use `signAndEncode` instead; this exists for paths that
- * already hold raw signature bytes.
+ * already hold raw signature bytes, including historical transactions.
  */
 export function encodeSignedTx(
   action: Action,
@@ -176,7 +176,6 @@ export function encodeSignedTx(
   pubkey: Uint8Array,
   signature: Uint8Array,
 ): Uint8Array {
-  requireOperatorReceiptSignatureFloor(action);
   const { actionType, fields } = toWasmFields(action);
   const wasm = getWasm();
   const payload = wasm.encode_payload(actionType, fields);
