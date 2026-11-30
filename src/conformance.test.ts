@@ -612,7 +612,6 @@ function toAttachConditionalValue(
     mmBps: input.mm_bps as number,
     takerFeeBps: input.taker_fee_bps as number,
     makerFeeBps: input.maker_fee_bps as number,
-    signer: bytes(input.signer),
     maxOpenInterest: big(input.max_open_interest),
     impactNotional: big(input.impact_notional ?? 0),
   };

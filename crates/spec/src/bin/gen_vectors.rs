@@ -69,7 +69,7 @@ fn attach_fields() -> serde_json::Value {
     json!({
         "event_id": 700, "underlying_market": 15, "child_market_base": 9100,
         "im_bps": 3334, "mm_bps": 1667, "taker_fee_bps": 5, "maker_fee_bps": 2,
-        "signer": vec![0u8; 20], "max_open_interest": 0u64,
+        "max_open_interest": 0u64,
         "impact_notional": 1_000_000_000u64
     })
 }

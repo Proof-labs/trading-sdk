@@ -59,7 +59,6 @@ function engineV2Attach(): AdminAction {
       mmBps: 1667,
       takerFeeBps: 5,
       makerFeeBps: 2,
-      signer: new Uint8Array(20),
       maxOpenInterest: 0n,
       impactNotional: 1_000_000_000n,
     },
@@ -126,7 +125,7 @@ describe("adminProposalContentHash (engine golden vectors)", () => {
       action: engineV2Attach(),
     });
     expect(bytesToHex(hash)).toBe(
-      "424729ae1b5fbbfd182d4e099ca565a06347fa68fb334fd325725d2a38eaa82a",
+      "2fd9a46ef0aa4ba0c6b9f60afd63a11a0cbe54308b616a71524bb370a9651fae",
     );
   });
 
@@ -138,7 +137,7 @@ describe("adminProposalContentHash (engine golden vectors)", () => {
       action: engineV2Batch(),
     });
     expect(bytesToHex(hash)).toBe(
-      "c3924f50a96cfa232d91df3d07817a2468d2271fa46dc9c4d7e7340d64257a12",
+      "60eee21da86f9a16a0f26f105447e135ef2301d0cc03ff3dc4470350ce653a56",
     );
   });
 

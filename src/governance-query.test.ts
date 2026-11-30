@@ -278,9 +278,9 @@ const ACTION_UPDATE_AUTHORITY_SET_REMOVE =
   "81b2557064617465417574686f7269747953657493a752656c617965729091dc0014ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3";
 
 const ACTION_ATTACH =
-  "81b1417474616368436f6e646974696f6e616c9a5b0fcd238ccd0d06cd06830502dc0014000000000000000000000000000000000000000000ce3b9aca00";
+  "81b1417474616368436f6e646974696f6e616c995b0fcd238ccd0d06cd0683050200ce3b9aca00";
 const ACTION_BATCH =
-  "81a542617463689281ac4372656174654d61726b65749d0fcd0d06cd06830502cdea60cd0bb80000a000010181b1417474616368436f6e646974696f6e616c9a5b0fcd238ccd0d06cd06830502dc0014000000000000000000000000000000000000000000ce3b9aca00";
+  "81a542617463689281ac4372656174654d61726b65749d0fcd0d06cd06830502cdea60cd0bb80000a000010181b1417474616368436f6e646974696f6e616c995b0fcd238ccd0d06cd0683050200ce3b9aca00";
 const ACTION_TRIGGER_CONFIG =
   "81b6536574547269676765724d61726b6574436f6e666967970703c3ccfacd1388cd03e820";
 
@@ -381,7 +381,6 @@ describe("decodeAdminAction", () => {
         mmBps: 1667,
         takerFeeBps: 5,
         makerFeeBps: 2,
-        signer: new Uint8Array(20),
         maxOpenInterest: 0n,
         // The wire-12 tail, at its serde default in the frozen bytes.
         impactNotional: 1_000_000_000n,
@@ -422,21 +421,12 @@ describe("decodeAdminAction", () => {
   });
 
   it("tolerates the serde(default) trailers' absence, like the engine", () => {
-    // 8 slots — an attachment written before the open-interest trailer
+    // 7 slots — an attachment written before the open-interest trailer
     // existed, and 8 slots — an event written before its trailers. The
     // engine's decoder defaults them; the mirror must too, not refuse the
     // whole proposal list.
     const attach = decodeAdminAction({
-      AttachConditional: [
-        91,
-        15,
-        9_100,
-        3334,
-        1667,
-        5,
-        2,
-        new Array(20).fill(0),
-      ],
+      AttachConditional: [91, 15, 9_100, 3334, 1667, 5, 2],
     });
     if (attach.kind !== "AttachConditional") {
       throw new Error("expected AttachConditional");

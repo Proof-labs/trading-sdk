@@ -774,8 +774,7 @@ export type EventOracleSource =
  * Attach a conditional to an existing event (admin-actions inner tag `0x0a`):
  * the YES conditional book at `childMarketBase` and the NO book at +1, on
  * `underlyingMarket`, recorded on the event's attachment list and settling
- * through the event's two binaries. Governance-only: the embedded `signer`
- * must be zero.
+ * through the event's two binaries. Governance-only: the quorum authorizes.
  */
 export interface AttachConditional {
   eventId: number;
@@ -787,7 +786,6 @@ export interface AttachConditional {
   mmBps: number;
   takerFeeBps: number;
   makerFeeBps: number;
-  signer: Address;
   /** Open-interest cap for each conditional book, in the underlying's size
    * scale. The current engine requires a nonzero value. */
   maxOpenInterest?: bigint;
@@ -1614,8 +1612,7 @@ export interface LiquidationConfigInfo {
 
 /**
  * Closed, typed set of operations executable through the multisig.
- * Governance supplies the authorization: `CreateMarket` and `CreateEvent`
- * name no signer, and the embedded `AttachConditional.signer` must be zero.
+ * Governance supplies the authorization: no admin action names a signer.
  *
  * `Batch` executes its items atomically in order against one overlay:
  * all succeed or the proposal fails with no partial state. Admitted on
