@@ -4,9 +4,15 @@
 [advisories]
 # Fail on any RustSec advisory affecting the dependency tree.
 yanked = "deny"
-# No advisories are ignored. Upgrade the offending crate instead of adding
-# an ignore here; an ignore is a documented, time-boxed exception only.
-ignore = []
+# Upgrade the offending crate instead of adding an ignore here; an ignore is
+# a documented, time-boxed exception only. Each ignore here is also in
+# .cargo/audit.toml (which `cargo audit` reads in CI and which carries each
+# entry's rationale).
+ignore = [
+    # curve25519-dalek 4.x AVX-512 backend, nightly-only; removed by the
+    # upgrade tracked in trading-sdk #541. Rationale in .cargo/audit.toml.
+    "RUSTSEC-2026-0620",
+]
 
 [licenses]
 # Permissive licenses acceptable for an Apache-2.0 published SDK.
