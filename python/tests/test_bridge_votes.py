@@ -540,3 +540,19 @@ def test_a_receipt_registry_keeps_native_dataclass_and_sequence_inputs():
     registry.operator_keys = (keys[0], keys[0])
     with pytest.raises(ValueError, match=r"operator_keys\[1\] duplicates an earlier key"):
         actions.encode_action(proposal)
+
+
+def test_a_receipt_registry_validates_the_values_encoded_by_native():
+    class RegistryFields(dict):
+        def __getitem__(self, key):
+            if key == "threshold":
+                return 1
+            return super().__getitem__(key)
+
+    proposal = _registry_proposal(2, _OPERATOR_KEYS)
+    _, expected = actions.encode_action(proposal)
+    proposal.action = {
+        "SetOperatorReceiptRegistry": RegistryFields(proposal.action["SetOperatorReceiptRegistry"]),
+    }
+    _, actual = actions.encode_action(proposal)
+    assert actual == expected

@@ -1401,16 +1401,19 @@ def _check_operator_receipt_registry(value: Any) -> None:
     a registry with fewer than two operator keys or a threshold outside
     ``2..=len(operator_keys)`` (DEC-254). Every key is 32 bytes and named
     once."""
-    # The native codec accepts dataclasses and mappings as struct inputs.
-    if is_dataclass(value) and not isinstance(value, type):
-        keys = getattr(value, "operator_keys", None)
-        threshold = getattr(value, "threshold", None)
-    else:
-        try:
-            keys = value["operator_keys"]
-            threshold = value["threshold"]
-        except (KeyError, TypeError):
-            raise ValueError("SetOperatorReceiptRegistry must provide operator_keys and threshold") from None
+    # Read the same field values as the native codec, which reads a
+    # dataclass's instance fields or a mapping's keys and values.
+    try:
+        if type(value) is dict:
+            registry = value
+        elif is_dataclass(value) and not isinstance(value, type):
+            registry = vars(value)
+        else:
+            registry = dict(zip(value.keys(), value.values(), strict=True))
+        keys = registry["operator_keys"]
+        threshold = registry["threshold"]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise ValueError("SetOperatorReceiptRegistry must provide operator_keys and threshold") from None
     floor = _OPERATOR_RECEIPT_SIGNATURE_FLOOR
     try:
         count = len(keys)

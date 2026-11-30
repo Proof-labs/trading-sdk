@@ -132,17 +132,15 @@ export function isSubmittableAction(action: DecodedAction): action is Action {
   );
 }
 
-// One encode path for current and historical actions, so the canonical-bytes
-// check in `decodeSigningMessage` always matches what `encodePayloadBytes`
-// emits. The public signature stays narrow (`Action`).
+// Share the wire encoding between signing and historical canonical-byte checks.
 function encodeAnyPayloadBytes(action: DecodedAction): Uint8Array {
   const { actionType, fields } = toWasmFields(action);
   return getWasm().encode_payload(actionType, fields);
 }
 
 /**
- * Encode just the payload bytes for an action (no signed envelope). The bytes
- * match `rmp-serde` — and therefore the engine — byte-for-byte.
+ * Prepare canonical payload bytes for signing, applying signing-time
+ * validation. The bytes match `rmp-serde` — and therefore the engine.
  */
 export function encodePayloadBytes(action: Action): Uint8Array {
   requireOperatorReceiptSignatureFloor(action);
@@ -405,8 +403,8 @@ export interface DecodedSigningMessage {
  * here are the raw bytes", never to a false structural rejection.
  *
  * The payload is decoded — and re-encoded for the canonical-form check —
- * through the WASM core, so the accepted preimage bytes are exactly those
- * `signAndEncode` produces.
+ * through the WASM core. This checks canonical encoding, including for
+ * historical payloads that the current SDK would refuse to sign.
  */
 export function decodeSigningMessage(msg: Uint8Array): DecodedSigningMessage {
   const headerLen = DOMAIN_PREFIX.length + 32 + 1 + 8;

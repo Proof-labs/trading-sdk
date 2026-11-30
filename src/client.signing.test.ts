@@ -78,6 +78,33 @@ describe("external async signer", () => {
     );
     expect(fetch).not.toHaveBeenCalled();
   });
+  it("refuses a below-floor receipt registry before prompting the signer", async () => {
+    const client = external();
+    const signRaw = vi.fn(async (msg: Uint8Array) => sign(key, msg));
+    client.setExternalSigner({ publicKey, signRaw });
+    await expect(
+      client.signTx({
+        type: "ProposeAdminAction",
+        data: {
+          proposer: pubkeyToOwner(publicKey),
+          registryVersion: 1n,
+          action: {
+            kind: "SetOperatorReceiptRegistry",
+            value: {
+              deploymentId: new Uint8Array(32).fill(1),
+              epoch: 2n,
+              threshold: 1,
+              operatorKeys: [
+                new Uint8Array(32).fill(2),
+                new Uint8Array(32).fill(3),
+              ],
+            },
+          },
+        },
+      }),
+    ).rejects.toThrow("threshold 1 is outside 2..=2");
+    expect(signRaw).not.toHaveBeenCalled();
+  });
   it("snapshots input and rejects connection replacement during wallet prompt", async () => {
     const client = external();
     let release!: (signature: Uint8Array) => void;
