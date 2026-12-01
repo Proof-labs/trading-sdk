@@ -768,9 +768,11 @@ class _PayoutMessage(Action):
 
 @dataclass
 class VoteWithdrawalPaid(_PayoutMessage):
-    """**Bridge operator only.** One operator's vote to settle one
-    withdrawal ``Paid`` (0x30). Each operator submits its own vote; the
-    engine settles at the roster's threshold."""
+    """**Bridge operator only.** A legacy direct-payout ``Paid`` vote (0x30)
+    bound to a Squads transaction index. The engine settles at the roster's
+    threshold. On the planned hot-vault route, Squads execution only admits
+    the request to the queue; this vote cannot attest finalized bridge execution.
+    """
 
     ACTION_NAME = "VoteWithdrawalPaid"
     MESSAGE_KIND = "withdrawal_paid"
@@ -778,8 +780,8 @@ class VoteWithdrawalPaid(_PayoutMessage):
 
 @dataclass
 class RecordWithdrawalPayout(_PayoutMessage):
-    """**Bridge operator only.** One operator's signed record of the Squads
-    vault payout it proposed for a pending withdrawal (0x31). The first
+    """**Bridge operator only.** One operator's signed record of the legacy
+    direct payout it proposed in Squads for a pending withdrawal (0x31). The first
     record fills the withdrawal's payout slot; ``registry_epoch`` is the
     epoch the proposal was made under. Any envelope signer may submit it."""
 
@@ -789,8 +791,9 @@ class RecordWithdrawalPayout(_PayoutMessage):
 
 @dataclass
 class VoteWithdrawalPayoutDead(_PayoutMessage):
-    """**Bridge operator only.** One operator's vote that a recorded payout
-    was rejected on Squads (0x34); the roster threshold clears the slot."""
+    """**Bridge operator only.** One operator's vote that a recorded legacy
+    direct payout was rejected on Squads (0x34); the roster threshold clears
+    the slot."""
 
     ACTION_NAME = "VoteWithdrawalPayoutDead"
     MESSAGE_KIND = "withdrawal_payout_dead"
