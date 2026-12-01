@@ -740,6 +740,16 @@ Porting a harness off the retired `OracleUpdate`, `OracleUpdateComposite`,
 `RunFundingTick` or `/testing` surfaces: see the
 [operator harness migration guide](docs/operator-harness-migration.md).
 
+The SDK's Squads-index payout helpers apply to legacy direct transfers from the
+Squads payout vault. In the planned hot-vault route, Squads authorizes admission
+to the withdrawal queue. The bridge program holds the USDC in its hot vault and
+pays the recipient. A finalized `Executed` Squads proposal for that request
+establishes queue admission. Each Paid voter must independently verify the
+finalized canonical Solana withdrawal record in state `Paid`; DevNet settlement
+requires three of four matching Proof votes. Refunds require finalized
+cancellation or exclusion evidence and their own Proof quorum. The legacy
+vote helpers do not encode that evidence.
+
 #### Governance actions (admin multisig)
 
 `GovernanceAction` covers the signer-registry multisig:

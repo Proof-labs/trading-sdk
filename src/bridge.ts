@@ -112,7 +112,9 @@ async function sign(
   return signature;
 }
 
-/** Sign one operator's vote to settle a withdrawal `Paid`. */
+/** Sign a legacy direct-payout `Paid` vote bound to a Squads transaction index.
+ *  On the planned hot-vault route, an executed Squads proposal only admits the
+ *  request to the queue. This helper cannot attest finalized bridge execution. */
 export async function signVoteWithdrawalPaid(
   signer: BridgeMessageSigner,
   payout: PayoutIdentity,
@@ -125,7 +127,7 @@ export async function signVoteWithdrawalPaid(
   };
 }
 
-/** Sign one operator's record of the Squads payout it proposed.
+/** Sign one operator's record of the legacy direct payout it proposed in Squads.
  *  `binding.registryEpoch` is the epoch the proposal was made under. */
 export async function signRecordWithdrawalPayout(
   signer: BridgeMessageSigner,
@@ -139,7 +141,7 @@ export async function signRecordWithdrawalPayout(
   };
 }
 
-/** Sign one operator's vote that a recorded payout was rejected, so its
+/** Sign one operator's vote that a recorded legacy direct payout was rejected, so its
  *  slot can be cleared. */
 export async function signVoteWithdrawalPayoutDead(
   signer: BridgeMessageSigner,

@@ -14,6 +14,11 @@
 //! - [`VoteWithdrawalPayoutDead`] (0x34): clear a rejected payout's slot at
 //!   the threshold.
 //!
+//! The Squads-index payout messages above apply to legacy direct payouts.
+//! On the planned hot-vault route, Squads authorizes queue admission and
+//! the bridge program pays from the hot vault. A Paid vote for that route
+//! requires finalized bridge execution, which these helpers do not bind.
+//!
 //! The signature is the message's authority, not the envelope's: any
 //! envelope signer may submit a signed message, and the engine verifies the
 //! message's own `signature`.
@@ -265,7 +270,7 @@ fn sign(signer: &dyn Signer, message: &[u8]) -> Result<OperatorSignature, Signer
     signer.try_sign(message).map(OperatorSignature::new)
 }
 
-/// Sign one operator's vote to settle a withdrawal `Paid`, over
+/// Sign a legacy direct-payout `Paid` vote bound to a Squads index, over
 /// [`VoteWithdrawalPaid::vote_message`].
 ///
 /// # Errors

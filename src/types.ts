@@ -864,7 +864,8 @@ export interface VotePauseBridge {
 }
 
 /**
- * One registry member's vote to settle one withdrawal as `Paid` (0x30).
+ * One registry member's vote to settle a legacy direct withdrawal as `Paid`
+ * (0x30). The Squads index cannot attest hot-vault execution.
  * Individually submittable — no combined proof: the engine aggregates
  * distinct member signatures and settles at the roster's threshold.
  * `signature` is a 64-byte ed25519 signature over the canonical vote
