@@ -2082,6 +2082,98 @@ describe("ExchangeClient owner-scoped reads via /info", () => {
   });
 });
 
+describe("ExchangeClient queryWithdrawal via /info", () => {
+  const gatewayUrl = "https://gateway.example";
+  const client = new ExchangeClient({ gatewayUrl, chainId: "test-chain" });
+  const encoder = new Encoder({ useBigInt64: true });
+  const twoTo53 = 1n << 53n;
+  const u64Max = (1n << 64n) - 1n;
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function answerWithWithdrawal(responseId: bigint | number | string) {
+    const bytes = encoder.encode([
+      responseId,
+      new Uint8Array(20),
+      1_000_000n,
+      new Uint8Array(32),
+      "Pending",
+      100n,
+    ]);
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({ data: btoa(String.fromCharCode(...bytes)) }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  it.each([
+    { id: 0n, responseId: 0 },
+    { id: 42n, responseId: 42 },
+    { id: twoTo53 - 1n, responseId: twoTo53 - 1n },
+    { id: twoTo53, responseId: twoTo53 },
+    { id: twoTo53 + 1n, responseId: twoTo53 + 1n },
+    { id: u64Max, responseId: u64Max },
+  ])(
+    "sends $id as an exact JSON integer and decodes the matching record",
+    async ({ id, responseId }) => {
+      const fetch = answerWithWithdrawal(responseId);
+
+      await expect(client.queryWithdrawal(id)).resolves.toMatchObject({ id });
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(`${gatewayUrl}/info`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: `{"type":"withdrawalStatus","withdrawalId":${id}}`,
+      });
+    },
+  );
+
+  it.each([-1n, u64Max + 1n])(
+    "rejects out-of-range id %s before fetching",
+    async (id) => {
+      const fetch = answerWithWithdrawal(42);
+      await expect(client.queryWithdrawal(id)).rejects.toThrow(RangeError);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the withdrawal transport context and treats MessagePack nil as not found", async () => {
+    const transport = vi.fn(async () => Response.json({ data: btoa("\xc0") }));
+    const client = new ExchangeClient({
+      gatewayUrl,
+      chainId: "test-chain",
+      httpTransport: transport,
+    });
+
+    await expect(client.queryWithdrawal(u64Max)).resolves.toBeNull();
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      `${gatewayUrl}/info`,
+      expect.objectContaining({
+        body: `{"type":"withdrawalStatus","withdrawalId":${u64Max}}`,
+      }),
+      {
+        purpose: "account",
+        priority: "urgent",
+        surface: "api_info_withdrawalStatus",
+      },
+    );
+  });
+
+  it("rejects an adjacent withdrawal record", async () => {
+    answerWithWithdrawal(twoTo53);
+    await expect(client.queryWithdrawal(twoTo53 + 1n)).rejects.toThrow(
+      "Withdrawal response id does not match the requested id",
+    );
+  });
+
+  it("rejects a withdrawal record with a string id", async () => {
+    answerWithWithdrawal("42");
+    await expect(client.queryWithdrawal(42n)).rejects.toThrow(
+      "Withdrawal response id does not match the requested id",
+    );
+  });
+});
+
 describe("gateway owner-read failures", () => {
   const originalFetch = globalThis.fetch;
   const answer = (body: string, status: number) => {

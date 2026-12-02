@@ -1580,12 +1580,19 @@ export class ExchangeClient {
     nodePath: string,
   ): Promise<Record<string, unknown>> {
     return this.useGateway
-      ? postInfoJson(this.httpTransport, this.gatewayUrl, info, {
-          purpose: "account",
-          priority: "urgent",
-          surface: `api_info_${String(info.type)}`,
-        })
+      ? this.queryOwnerScopedInfo(String(info.type), JSON.stringify(info))
       : this.apiJson(`${this.apiUrl}${nodePath}`, "account");
+  }
+
+  private queryOwnerScopedInfo(
+    type: string,
+    body: string,
+  ): Promise<Record<string, unknown>> {
+    return postInfoJson(this.httpTransport, this.gatewayUrl, body, {
+      purpose: "account",
+      priority: "urgent",
+      surface: `api_info_${type}`,
+    });
   }
 
   /** `fetchApiJson` through this client's transport. */
@@ -2101,18 +2108,36 @@ export class ExchangeClient {
     return openOrdersFromWasm(getWasm().decode_open_orders(bytes, owner));
   }
 
-  /** Fetch a withdrawal record by id. Returns `null` for unknown ids
-   *  (the engine encodes "not found" as msgpack `nil`, not HTTP 404). */
+  /** Fetch a withdrawal record by unsigned 64-bit id. Returns `null` when
+   *  the engine encodes "not found" as MessagePack `nil`. Rejects a record
+   *  whose id differs from the requested id. */
   async queryWithdrawal(id: bigint): Promise<WithdrawalRecord | null> {
-    const json = await this.queryOwnerScoped(
-      { type: "withdrawalStatus", withdrawalId: Number(id) },
-      `/v1/withdrawal/${id}`,
-    );
+    if (typeof id !== "bigint" || id < 0n || id > U64_MAX) {
+      throw new RangeError("Withdrawal id must be an unsigned 64-bit bigint");
+    }
+    // Write the decimal digits directly: the gateway expects a JSON u64.
+    const type = "withdrawalStatus";
+    const json = this.useGateway
+      ? await this.queryOwnerScopedInfo(
+          type,
+          `{"type":"${type}","withdrawalId":${id}}`,
+        )
+      : await this.apiJson(`${this.apiUrl}/v1/withdrawal/${id}`, "account");
     const bytes = fromBase64(json.data as string);
-    const raw = (await this.strictDecode(bytes)) as unknown[] | null;
+    const raw = await this.strictDecode(bytes);
     if (raw === null) return null;
+    if (!Array.isArray(raw)) throw new Error("Invalid withdrawal response");
+    const responseId: unknown = raw[0];
+    if (
+      responseId !== id &&
+      (typeof responseId !== "number" ||
+        !Number.isSafeInteger(responseId) ||
+        BigInt(responseId) !== id)
+    ) {
+      throw new Error("Withdrawal response id does not match the requested id");
+    }
     return {
-      id: BigInt(raw[0] as number | bigint),
+      id,
       owner: toBytes(raw[1]),
       amount: BigInt(raw[2] as number | bigint),
       solanaDestination: toBytes(raw[3]),
@@ -3116,7 +3141,7 @@ function requireEncodedData(
 async function postInfoJson(
   transport: ExchangeHttpTransport,
   gatewayUrl: string,
-  info: Record<string, unknown>,
+  body: string,
   context: ExchangeHttpRequestContext,
 ): Promise<Record<string, unknown>> {
   const res = await transport(
@@ -3124,7 +3149,7 @@ async function postInfoJson(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(info),
+      body,
     },
     context,
   );
