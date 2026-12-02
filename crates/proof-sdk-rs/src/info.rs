@@ -1,9 +1,10 @@
 //! Typed gateway reads a trading loop needs.
 
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use proof_trading_sdk::gateway::{GatewayClient, GatewayOptions};
+use proof_trading_sdk::gateway::{GatewayClient, GatewayOptions, OraclePermissions, TxHash};
 use proof_trading_sdk::query::{AccountInfo, AccountStateInfo, AccountView};
 use proof_trading_sdk::reads::{self, Shape};
 use proof_trading_sdk::types::{EventId, EventInfo, MarketConfig, MarketId, Order, Position, Side};
@@ -14,11 +15,18 @@ use url::Url;
 
 use crate::address::Address;
 use crate::error::{Error, Result};
+use crate::exchange::Receipt;
 
 /// Devnet gateway.
 pub const DEVNET_GATEWAY_URL: &str = "https://api.dev.proof.trade";
 /// Devnet chain id.
 pub const DEVNET_CHAIN_ID: &str = "exchange-devnet-1";
+/// Minimum per-request deadline for [`InfoClient::deposit_address`].
+///
+/// The gateway waits while the deposit address service provisions an account's
+/// Solana deposit address (up to ~15s), so this read waits at least 20s even
+/// when [`ClientConfig`] uses the shorter 10s default timeout.
+pub const DEPOSIT_ADDRESS_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Where and how to reach the gateway. Every read and every submission goes
 /// through this one URL; the client never talks to a node directly.
@@ -227,6 +235,18 @@ pub struct AccountState {
     /// Collateral, micro-USDC.
     pub balance: u64,
     pub positions: Vec<Position>,
+}
+
+/// An account's Solana USDC deposit address, from
+/// `GET /v1/deposit-address/{account}`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DepositAddress {
+    /// Base58 Solana deposit authority: the address a wallet sends USDC to.
+    pub address: String,
+    /// Base58 USDC token account owned by `address`.
+    pub token_account: String,
+    /// Unix timestamp in seconds when the address was created, if known.
+    pub created_at: Option<u64>,
 }
 
 /// Typed reads over the gateway. Cheap to clone: clones share one connection
@@ -453,6 +473,82 @@ impl InfoClient {
         Ok(r.recent.into_iter().map(|d| d.0).collect())
     }
 
+    /// `GET /v1/oracle/permissions/{market}`: the market's active/pending
+    /// oracle policy, committed verdict and permission state.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidInput`] if `market` is 0; otherwise a read failure:
+    /// [`Error::Transport`], [`Error::Http`], [`Error::Decode`] or
+    /// [`Error::ResponseTooLarge`].
+    pub async fn oracle_permissions(&self, market: MarketId) -> Result<OraclePermissions> {
+        let market = NonZeroU32::new(market)
+            .ok_or_else(|| Error::InvalidInput("market id must be non-zero".into()))?;
+        Ok(self.gateway.oracle_permissions(market).await?)
+    }
+
+    /// `GET /v1/tx/{hash}`: the committed receipt for an exact transaction hash.
+    ///
+    /// No polling or retry is hidden here. A 404 or transient error is
+    /// nonterminal and never proves the transaction cannot still land; use
+    /// [`crate::ExchangeClient::wait_for_receipt`] to poll until a deadline.
+    ///
+    /// # Errors
+    ///
+    /// A read failure: [`Error::Transport`], [`Error::Http`], [`Error::Decode`],
+    /// [`Error::ResponseTooLarge`] or [`Error::Gateway`] (for a hash mismatch).
+    pub async fn committed_receipt(&self, hash: TxHash) -> Result<Receipt> {
+        Ok(self.gateway.committed_receipt(hash).await?.into())
+    }
+
+    /// `GET /v1/deposit-address/0x{owner}`: the account's Solana USDC deposit
+    /// address.
+    ///
+    /// Waits at least [`DEPOSIT_ADDRESS_TIMEOUT`] (20s) when the client's
+    /// configured timeout is shorter, because first-time provisioning can take
+    /// several seconds.
+    ///
+    /// # Errors
+    ///
+    /// A read failure: [`Error::Transport`], [`Error::Http`] (403 for a
+    /// sub-account, 429 rate limited, 503 paused or unavailable),
+    /// [`Error::Decode`] (if the 200 body is not `status: "ready"` with two
+    /// distinct valid base58 Solana public keys) or [`Error::ResponseTooLarge`].
+    pub async fn deposit_address(&self, owner: Address) -> Result<DepositAddress> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct RawDepositAddress {
+            status: String,
+            address: String,
+            token_account: String,
+            #[serde(default)]
+            created_at: Option<u64>,
+        }
+        let url = self.url(&format!("/v1/deposit-address/0x{owner}"))?;
+        let timeout = self.config.timeout().max(DEPOSIT_ADDRESS_TIMEOUT);
+        let resp = self.gateway.http().get(url).timeout(timeout).send().await?;
+        let raw: RawDepositAddress = self.json(resp).await?;
+        if raw.status != "ready" {
+            return Err(Error::Decode(format!(
+                "deposit address: unexpected status {:?}",
+                raw.status
+            )));
+        }
+        if !is_solana_pubkey(&raw.address) {
+            return Err(Error::Decode("deposit address: invalid address".into()));
+        }
+        if !is_solana_pubkey(&raw.token_account) || raw.token_account == raw.address {
+            return Err(Error::Decode(
+                "deposit address: invalid tokenAccount".into(),
+            ));
+        }
+        Ok(DepositAddress {
+            address: raw.address,
+            token_account: raw.token_account,
+            created_at: raw.created_at,
+        })
+    }
+
     // -- escape hatches -----------------------------------------------------
 
     /// GET a `{"data": "<base64 msgpack>"}` route and return the decoded
@@ -622,6 +718,42 @@ pub(crate) fn de_market<'de, D: Deserializer<'de>>(
     MarketId::try_from(de_u64(d)?).map_err(serde::de::Error::custom)
 }
 
+/// Base58 alphabet used by Solana public keys.
+const BASE58_ALPHABET: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+/// True when `value` is base58 decoding to exactly 32 non-zero bytes.
+fn is_solana_pubkey(value: &str) -> bool {
+    if !(32..=44).contains(&value.len()) {
+        return false;
+    }
+    let leading_zeros = value.bytes().take_while(|&b| b == b'1').count();
+    if leading_zeros > 32 {
+        return false;
+    }
+    let mut digits = [0u8; 33];
+    let mut len = 0usize;
+    for byte in value.bytes() {
+        let Some(pos) = BASE58_ALPHABET.iter().position(|&c| c == byte) else {
+            return false;
+        };
+        let mut carry = pos;
+        for slot in digits.iter_mut().take(len) {
+            carry += usize::from(*slot) * 58;
+            *slot = (carry & 0xff) as u8;
+            carry >>= 8;
+        }
+        while carry > 0 {
+            if len >= digits.len() {
+                return false;
+            }
+            digits[len] = (carry & 0xff) as u8;
+            carry >>= 8;
+            len += 1;
+        }
+    }
+    len > 0 && leading_zeros.saturating_add(len) == 32
+}
+
 pub(crate) fn de_side<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Side, D::Error> {
     match String::deserialize(d)?.as_str() {
         "buy" | "Buy" => Ok(Side::Buy),
@@ -726,5 +858,30 @@ mod tests {
     fn config_debug_redacts_the_api_key() {
         let c = ClientConfig::devnet().with_api_key("super-secret");
         assert!(!format!("{c:?}").contains("super-secret"));
+    }
+
+    #[test]
+    fn solana_pubkey_validator_checks_32_nonzero_bytes() {
+        assert!(is_solana_pubkey(
+            "9DEvTpg7J8BsrESCVrpP9FnBEEKXpC8MauxarCApCAyz"
+        ));
+        assert!(is_solana_pubkey(
+            "8MJF87ivAaBfc7yHkBztbGWyBgaAYTMFPrUdfcFfPQk6"
+        ));
+        // 31 zero bytes + 1 nonzero byte = 32 bytes.
+        assert!(is_solana_pubkey(&format!("{}2", "1".repeat(31))));
+        // All-zero (System Program id) is refused.
+        assert!(!is_solana_pubkey(&"1".repeat(32)));
+        // Too short / too long / bad base58 characters.
+        assert!(!is_solana_pubkey("too-short"));
+        assert!(!is_solana_pubkey(&"9".repeat(45)));
+        assert!(!is_solana_pubkey(
+            "0DEvTpg7J8BsrESCVrpP9FnBEEKXpC8MauxarCApCAyz"
+        ));
+        assert!(!is_solana_pubkey(
+            "ODEvTpg7J8BsrESCVrpP9FnBEEKXpC8MauxarCApCAyz"
+        ));
+        // 33-byte overflow (44 'z's exceeds 2^256 - 1).
+        assert!(!is_solana_pubkey(&"z".repeat(44)));
     }
 }

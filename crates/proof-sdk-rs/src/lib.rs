@@ -88,8 +88,8 @@ pub use history::{
 };
 pub use ids::{IndexerEventId, SubAccountId, TriggerGroupId, TriggerLimbId};
 pub use info::{
-    AccountSnapshot, AccountState, ChainStatus, ClientConfig, InfoClient, Level, Orderbook, Trade,
-    DEVNET_CHAIN_ID, DEVNET_GATEWAY_URL,
+    AccountSnapshot, AccountState, ChainStatus, ClientConfig, DepositAddress, InfoClient, Level,
+    Orderbook, Trade, DEPOSIT_ADDRESS_TIMEOUT, DEVNET_CHAIN_ID, DEVNET_GATEWAY_URL,
 };
 pub use nonce::{NonceAllocator, MAX_CLOCK_LEAD_MS};
 pub use state::{
@@ -98,13 +98,19 @@ pub use state::{
 };
 #[cfg(feature = "ws")]
 pub use ws::{
-    AccountAuth, Subscription, WsAccount, WsClient, WsConfig, WsMessage, WsReceiver, WsTrade,
+    AccountAuth, FundingApplied, OraclePriceCertified, OraclePriceUncertified, OracleSnapshot,
+    Subscription, WsAccount, WsClient, WsConfig, WsMessage, WsReceiver, WsTrade,
 };
 
 /// The core crate, re-exported so callers need one dependency.
 pub use proof_trading_sdk as core;
 pub use proof_trading_sdk::bridge::WithdrawalId;
-pub use proof_trading_sdk::gateway::{TxAttribute, TxEvent, TxHash};
+pub use proof_trading_sdk::gateway::{
+    AnchorCoverageInfo, CertifiedPrice, CommittedVerdict, OraclePermission, OraclePermissions,
+    PendingPolicy, PolicyEpoch, PolicySource, ReadState, SelectedSource, TxAttribute, TxEvent,
+    TxHash, VerdictDiagnostic, VerdictReason, VerdictStatus, ORACLE_DIAGNOSTIC_BITS,
+    ORACLE_FAULT_BITS,
+};
 pub use proof_trading_sdk::query::{AccountInfo, AccountView, PositionBrief, PositionSummary};
 pub use proof_trading_sdk::query_v2;
 pub use proof_trading_sdk::types::{
