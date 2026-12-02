@@ -18,11 +18,12 @@ use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use futures_util::{SinkExt, Stream, StreamExt};
-use proof_trading_sdk::gateway::TxHash;
+use proof_trading_sdk::gateway::{OraclePermission, ReadState, TxHash, VerdictReason};
 use proof_trading_sdk::query::AccountInfo;
 use proof_trading_sdk::reads;
-use proof_trading_sdk::types::{MarketId, Side};
+use proof_trading_sdk::types::{FundingRate, MarketId, Side};
 use proof_trading_sdk::Signer;
+use serde::de::IntoDeserializer;
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
 use tokio::sync::{mpsc, Notify};
@@ -250,10 +251,65 @@ pub enum Subscription {
     Orderbook(MarketId),
     /// Public fills.
     Trades(MarketId),
+    /// Public per-market oracle verdict and funding stream: a snapshot, then
+    /// live certified/uncertified verdicts and funding updates.
+    Oracle(MarketId),
     /// An account's snapshot, then its live engine events (orders, fills,
     /// positions, funding). Needs [`WsConfig::with_account_auth`] on gateways
     /// that require auth, the public devnet among them.
     AccountEvents(Address),
+}
+
+/// Initial oracle state at subscribe time on the `oracle` channel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OracleSnapshot {
+    pub market: MarketId,
+    /// Block height the snapshot reflects. Live events at or below this height
+    /// are dropped by [`WsClient`].
+    pub height: u64,
+    pub block_time_ms: Option<u64>,
+    pub state: ReadState,
+    pub permission: OraclePermission,
+    pub price_micro: Option<u64>,
+    pub provider_time_ms: Option<u64>,
+    pub reason: Option<VerdictReason>,
+    pub funding_rate_bps: Option<i64>,
+    pub funding_rate: Option<FundingRate>,
+    pub cumulative_funding: Option<i64>,
+}
+
+/// A certified oracle price verdict on the `oracle` channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OraclePriceCertified {
+    pub market: MarketId,
+    pub height: u64,
+    pub block_time_ms: Option<u64>,
+    pub price_micro: u64,
+    pub provider_time_ms: u64,
+    pub valid_sources: Option<u8>,
+}
+
+/// An uncertified oracle verdict on the `oracle` channel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OraclePriceUncertified {
+    pub market: MarketId,
+    pub height: u64,
+    pub block_time_ms: Option<u64>,
+    pub status: String,
+    pub reason: String,
+    pub valid_sources: Option<u8>,
+}
+
+/// A funding update on the `oracle` channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FundingApplied {
+    pub market: MarketId,
+    pub height: u64,
+    pub block_time_ms: Option<u64>,
+    pub funding_rate_bps: i64,
+    pub funding_rate: Option<FundingRate>,
+    pub cumulative_funding: i64,
+    pub timestamp_ms: Option<u64>,
 }
 
 /// A public fill on the `trades` channel.
@@ -298,16 +354,39 @@ impl std::fmt::Debug for WsAccount {
 #[non_exhaustive]
 pub enum WsMessage {
     /// A market's full book. Replace local state with it.
-    OrderbookSnapshot { market: MarketId, book: Orderbook },
+    OrderbookSnapshot {
+        market: MarketId,
+        /// Block height the book reflects, when the gateway reports it.
+        height: Option<u64>,
+        /// Monotonic per-market sequence number, when the gateway reports it.
+        seq: Option<u64>,
+        book: Orderbook,
+    },
     /// One level changed; [`Orderbook::apply`] it. A `quantity` of 0 removes
     /// the level.
     OrderbookUpdate {
         market: MarketId,
+        /// Block height the update belongs to, when the gateway reports it.
+        height: Option<u64>,
+        /// Monotonic per-market sequence number, when the gateway reports it.
+        seq: Option<u64>,
+        /// True on the final delta of a block's diff batch.
+        last: bool,
         side: Side,
         level: Level,
     },
     /// A public fill.
     Trade(WsTrade),
+    /// A market's oracle verdict and funding state at subscribe time. Oracle
+    /// events at or below its `height` are already in it, and the client drops
+    /// any that follow it.
+    OracleSnapshot(OracleSnapshot),
+    /// A live certified oracle price verdict.
+    OraclePriceCertified(OraclePriceCertified),
+    /// A live uncertified oracle verdict.
+    OraclePriceUncertified(OraclePriceUncertified),
+    /// A live funding tick applied to the market.
+    FundingApplied(FundingApplied),
     /// An account's state at subscribe time. Account events at or below its
     /// `height` are already in it, and the client drops any that follow it.
     AccountSnapshot {
@@ -586,6 +665,13 @@ impl Task {
         // Each account's latest snapshot height: events at or below it are
         // already in the snapshot.
         let mut snapshot_heights: HashMap<Address, u64> = HashMap::new();
+        // Each market's latest oracle snapshot height: oracle/funding events at
+        // or below it are already in the snapshot.
+        let mut oracle_snapshot_heights: HashMap<MarketId, u64> = HashMap::new();
+        // Last delivered orderbook `seq` per market, and markets currently
+        // awaiting a fresh snapshot after a sequence gap.
+        let mut book_seq: HashMap<MarketId, u64> = HashMap::new();
+        let mut resyncing_books: BTreeSet<MarketId> = BTreeSet::new();
         // Held subscriptions still to re-send, paced to the gateway's budget.
         let mut resend: VecDeque<Subscription> = self.subscriptions.iter().copied().collect();
         let mut allowance = RESUBSCRIBE_BURST;
@@ -628,6 +714,19 @@ impl Task {
                     }
                     Some(Command::Unsubscribe(s)) => {
                         resend.retain(|&r| r != s);
+                        match s {
+                            Subscription::Orderbook(market) => {
+                                book_seq.remove(&market);
+                                resyncing_books.remove(&market);
+                            }
+                            Subscription::Oracle(market) => {
+                                oracle_snapshot_heights.remove(&market);
+                            }
+                            Subscription::AccountEvents(owner) => {
+                                snapshot_heights.remove(&owner);
+                            }
+                            Subscription::Trades(_) => {}
+                        }
                         if self.subscriptions.remove(&s) {
                             if let Err(e) = self.request(ws, s, false, &mut requests).await {
                                 return e;
@@ -651,6 +750,19 @@ impl Task {
                                     }
                                     if let Some(Request { subscription, subscribe: true, .. }) = request {
                                         self.subscriptions.remove(&subscription);
+                                        match subscription {
+                                            Subscription::Orderbook(market) => {
+                                                book_seq.remove(&market);
+                                                resyncing_books.remove(&market);
+                                            }
+                                            Subscription::Oracle(market) => {
+                                                oracle_snapshot_heights.remove(&market);
+                                            }
+                                            Subscription::AccountEvents(owner) => {
+                                                snapshot_heights.remove(&owner);
+                                            }
+                                            Subscription::Trades(_) => {}
+                                        }
                                     }
                                     WsMessage::Refused {
                                         subscription: request.map(|r| r.subscription),
@@ -682,6 +794,66 @@ impl Task {
                                     if snapshot_heights.get(&e.owner).is_some_and(|&h| e.height <= h) =>
                                 {
                                     continue;
+                                }
+                                WsMessage::OracleSnapshot(s) => {
+                                    oracle_snapshot_heights.insert(s.market, s.height);
+                                }
+                                WsMessage::OraclePriceCertified(e)
+                                    if oracle_snapshot_heights
+                                        .get(&e.market)
+                                        .is_some_and(|&h| e.height <= h) =>
+                                {
+                                    continue;
+                                }
+                                WsMessage::OraclePriceUncertified(e)
+                                    if oracle_snapshot_heights
+                                        .get(&e.market)
+                                        .is_some_and(|&h| e.height <= h) =>
+                                {
+                                    continue;
+                                }
+                                WsMessage::FundingApplied(e)
+                                    if oracle_snapshot_heights
+                                        .get(&e.market)
+                                        .is_some_and(|&h| e.height <= h) =>
+                                {
+                                    continue;
+                                }
+                                WsMessage::OrderbookSnapshot { market, seq, .. } => {
+                                    resyncing_books.remove(market);
+                                    if let Some(s) = *seq {
+                                        book_seq.insert(*market, s);
+                                    } else {
+                                        book_seq.remove(market);
+                                    }
+                                }
+                                WsMessage::OrderbookUpdate { market, seq, .. } => {
+                                    let market = *market;
+                                    if resyncing_books.contains(&market) {
+                                        continue;
+                                    }
+                                    if let Some(got) = *seq {
+                                        if let Some(&prev) = book_seq.get(&market) {
+                                            if got <= prev {
+                                                continue;
+                                            }
+                                            if got != prev.saturating_add(1) {
+                                                book_seq.remove(&market);
+                                                let sub = Subscription::Orderbook(market);
+                                                if self.subscriptions.contains(&sub) {
+                                                    resyncing_books.insert(market);
+                                                    resend.retain(|&r| r != sub);
+                                                    if let Err(e) =
+                                                        self.request(ws, sub, true, &mut requests).await
+                                                    {
+                                                        return e;
+                                                    }
+                                                }
+                                                continue;
+                                            }
+                                        }
+                                        book_seq.insert(market, got);
+                                    }
                                 }
                                 _ => {}
                             }
@@ -732,6 +904,7 @@ impl Task {
         let mut params = match subscription {
             Subscription::Orderbook(market) => json!({ "channel": "orderbook", "market": market }),
             Subscription::Trades(market) => json!({ "channel": "trades", "market": market }),
+            Subscription::Oracle(market) => json!({ "channel": "oracle", "market": market }),
             Subscription::AccountEvents(owner) => {
                 json!({ "channel": "accountEvents", "owner": owner.to_string() })
             }
@@ -797,6 +970,10 @@ fn answered(message: &WsMessage) -> Option<Subscription> {
             Some(Subscription::Orderbook(*market))
         }
         WsMessage::Trade(t) => Some(Subscription::Trades(t.market)),
+        WsMessage::OracleSnapshot(s) => Some(Subscription::Oracle(s.market)),
+        WsMessage::OraclePriceCertified(e) => Some(Subscription::Oracle(e.market)),
+        WsMessage::OraclePriceUncertified(e) => Some(Subscription::Oracle(e.market)),
+        WsMessage::FundingApplied(e) => Some(Subscription::Oracle(e.market)),
         WsMessage::AccountSnapshot { owner, .. } => Some(Subscription::AccountEvents(*owner)),
         WsMessage::AccountEvent(e) => Some(Subscription::AccountEvents(e.owner)),
         _ => None,
@@ -874,6 +1051,34 @@ struct Raw<'a> {
     event_type: Option<Cow<'a, str>>,
     #[serde(default, deserialize_with = "opt_u64")]
     height: Option<u64>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    seq: Option<u64>,
+    #[serde(default)]
+    last: Option<bool>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    block_time_ms: Option<u64>,
+    #[serde(borrow)]
+    state: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    permission: Option<Cow<'a, str>>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    price_micro: Option<u64>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    provider_time_ms: Option<u64>,
+    #[serde(borrow)]
+    status: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    reason: Option<Cow<'a, str>>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    valid_sources: Option<u64>,
+    #[serde(default, deserialize_with = "opt_i64")]
+    funding_rate_bps: Option<i64>,
+    #[serde(default, deserialize_with = "opt_i64")]
+    funding_rate: Option<i64>,
+    #[serde(default, deserialize_with = "opt_i64")]
+    cumulative_funding: Option<i64>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    timestamp_ms: Option<u64>,
     tx_hash: Option<String>,
     #[serde(default, deserialize_with = "opt_u64")]
     tx_index: Option<u64>,
@@ -922,6 +1127,26 @@ fn opt_u64<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<u64>, 
     }
 }
 
+fn opt_i64<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<i64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum N<'a> {
+        I(i64),
+        #[serde(borrow)]
+        S(Cow<'a, str>),
+    }
+    match Option::<N>::deserialize(d)? {
+        None => Ok(None),
+        Some(N::I(n)) => Ok(Some(n)),
+        Some(N::S(s)) if s.is_empty() => Ok(None),
+        Some(N::S(s)) => s.parse().map(Some).map_err(serde::de::Error::custom),
+    }
+}
+
+fn parse_enum<T: for<'de> Deserialize<'de>>(s: &str) -> std::result::Result<T, String> {
+    T::deserialize(s.into_deserializer()).map_err(|e: serde::de::value::Error| e.to_string())
+}
+
 fn side(s: Option<&str>) -> Option<Side> {
     match s? {
         // The gateway's orderbook frames say bid/ask; trades say buy/sell.
@@ -954,6 +1179,7 @@ fn parse(text: &str) -> Parsed {
         _ => match raw.channel.as_deref() {
             Some("orderbook") => orderbook(raw),
             Some("trades") => trade(&raw),
+            Some("oracle") => oracle(raw),
             Some("accountEvents") => account(raw),
             _ => Parsed::Ignore,
         },
@@ -975,6 +1201,8 @@ fn orderbook(raw: Raw<'_>) -> Parsed {
                 |v: Option<Vec<RawLevel>>| v.unwrap_or_default().into_iter().map(|l| l.0).collect();
             Parsed::message(WsMessage::OrderbookSnapshot {
                 market,
+                height: raw.height,
+                seq: raw.seq,
                 book: Orderbook {
                     bids: levels(raw.bids),
                     asks: levels(raw.asks),
@@ -990,6 +1218,9 @@ fn orderbook(raw: Raw<'_>) -> Parsed {
             (Some(side), Some(price), Some(quantity), Some(order_count)) => {
                 Parsed::message(WsMessage::OrderbookUpdate {
                     market,
+                    height: raw.height,
+                    seq: raw.seq,
+                    last: raw.last.unwrap_or(false),
                     side,
                     level: Level {
                         price,
@@ -1028,6 +1259,108 @@ fn trade(raw: &Raw<'_>) -> Parsed {
             market(raw).map(Subscription::Trades),
             "trade missing market/fillId/makerSide/price/quantity",
         ),
+    }
+}
+
+fn oracle(raw: Raw<'_>) -> Parsed {
+    let Some(market) = market(&raw) else {
+        return malformed(None, "oracle frame without a market");
+    };
+    let this = Some(Subscription::Oracle(market));
+    let Some(height) = raw.height else {
+        return malformed(this, "oracle frame without a height");
+    };
+    let valid_sources = match raw.valid_sources {
+        None => None,
+        Some(v) => match u8::try_from(v) {
+            Ok(n) => Some(n),
+            Err(_) => return malformed(this, "oracle validSources out of u8 range"),
+        },
+    };
+    match raw.kind.as_deref() {
+        Some("snapshot") => {
+            let Some(state_str) = raw.state.as_deref() else {
+                return malformed(this, "oracle snapshot missing state");
+            };
+            let state = match parse_enum::<ReadState>(state_str) {
+                Ok(s) => s,
+                Err(e) => return malformed(this, format!("oracle snapshot state: {e}")),
+            };
+            let Some(perm_str) = raw.permission.as_deref() else {
+                return malformed(this, "oracle snapshot missing permission");
+            };
+            let permission = match parse_enum::<OraclePermission>(perm_str) {
+                Ok(p) => p,
+                Err(e) => return malformed(this, format!("oracle snapshot permission: {e}")),
+            };
+            let reason = match raw.reason.as_deref() {
+                None => None,
+                Some(r) => match parse_enum::<VerdictReason>(r) {
+                    Ok(v) => Some(v),
+                    Err(e) => return malformed(this, format!("oracle snapshot reason: {e}")),
+                },
+            };
+            Parsed::message(WsMessage::OracleSnapshot(OracleSnapshot {
+                market,
+                height,
+                block_time_ms: raw.block_time_ms,
+                state,
+                permission,
+                price_micro: raw.price_micro,
+                provider_time_ms: raw.provider_time_ms,
+                reason,
+                funding_rate_bps: raw.funding_rate_bps,
+                funding_rate: raw.funding_rate.map(FundingRate),
+                cumulative_funding: raw.cumulative_funding,
+            }))
+        }
+        Some("oraclePriceCertified") => match (raw.price_micro, raw.provider_time_ms) {
+            (Some(price_micro), Some(provider_time_ms)) => {
+                Parsed::message(WsMessage::OraclePriceCertified(OraclePriceCertified {
+                    market,
+                    height,
+                    block_time_ms: raw.block_time_ms,
+                    price_micro,
+                    provider_time_ms,
+                    valid_sources,
+                }))
+            }
+            _ => malformed(
+                this,
+                "oraclePriceCertified missing priceMicro or providerTimeMs",
+            ),
+        },
+        Some("oraclePriceUncertified") => match (raw.status, raw.reason) {
+            (Some(status), Some(reason)) => {
+                Parsed::message(WsMessage::OraclePriceUncertified(OraclePriceUncertified {
+                    market,
+                    height,
+                    block_time_ms: raw.block_time_ms,
+                    status: status.into_owned(),
+                    reason: reason.into_owned(),
+                    valid_sources,
+                }))
+            }
+            _ => malformed(this, "oraclePriceUncertified missing status or reason"),
+        },
+        Some("fundingApplied") => match (raw.funding_rate_bps, raw.cumulative_funding) {
+            (Some(funding_rate_bps), Some(cumulative_funding)) => {
+                Parsed::message(WsMessage::FundingApplied(FundingApplied {
+                    market,
+                    height,
+                    block_time_ms: raw.block_time_ms,
+                    funding_rate_bps,
+                    funding_rate: raw.funding_rate.map(FundingRate),
+                    cumulative_funding,
+                    timestamp_ms: raw.timestamp_ms,
+                }))
+            }
+            _ => malformed(
+                this,
+                "fundingApplied missing fundingRateBps or cumulativeFunding",
+            ),
+        },
+        _ => Parsed::Ignore,
     }
 }
 
@@ -1105,10 +1438,18 @@ mod tests {
         let m = message(
             r#"{"asks":[[74737000000,274,1],[74817000000,202,1]],"bids":[[74595000000,1137,1]],"channel":"orderbook","market":1,"snapshot":"initial","type":"snapshot"}"#,
         );
-        let WsMessage::OrderbookSnapshot { market, book } = m else {
+        let WsMessage::OrderbookSnapshot {
+            market,
+            height,
+            seq,
+            book,
+        } = m
+        else {
             panic!("{m:?}")
         };
         assert_eq!(market, 1);
+        assert_eq!(height, None);
+        assert_eq!(seq, None);
         assert_eq!(book.best_bid().unwrap().price, 74_595_000_000);
         assert_eq!(book.asks.len(), 2);
     }
@@ -1300,5 +1641,155 @@ mod tests {
         assert_eq!(c.url, "wss://api.dev.proof.trade/ws");
         let c = WsConfig::for_gateway(&ClientConfig::new("http://127.0.0.1:9080/"));
         assert_eq!(c.url, "ws://127.0.0.1:9080/ws");
+    }
+
+    #[test]
+    fn orderbook_height_seq_and_last_parse() {
+        let snap = message(
+            r#"{"channel":"orderbook","type":"snapshot","market":1,"height":500,"seq":12,"bids":[[100,5,1]],"asks":[[101,3,2]],"snapshot":"initial"}"#,
+        );
+        let WsMessage::OrderbookSnapshot {
+            market,
+            height,
+            seq,
+            book,
+        } = snap
+        else {
+            panic!("{snap:?}")
+        };
+        assert_eq!((market, height, seq), (1, Some(500), Some(12)));
+        assert_eq!(book.best_bid().unwrap().price, 100);
+
+        let upd = message(
+            r#"{"channel":"orderbook","type":"update","market":1,"height":501,"seq":13,"side":"bid","price":100,"totalQuantity":7,"orderCount":2,"last":true}"#,
+        );
+        let WsMessage::OrderbookUpdate {
+            market,
+            height,
+            seq,
+            last,
+            side,
+            level,
+        } = upd
+        else {
+            panic!("{upd:?}")
+        };
+        assert_eq!((market, height, seq, last), (1, Some(501), Some(13), true));
+        assert_eq!((side, level.quantity), (Side::Buy, 7));
+
+        let mid = message(
+            r#"{"channel":"orderbook","type":"update","market":1,"height":502,"seq":14,"side":"ask","price":101,"totalQuantity":1,"orderCount":1}"#,
+        );
+        assert!(matches!(
+            mid,
+            WsMessage::OrderbookUpdate {
+                height: Some(502),
+                seq: Some(14),
+                last: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn oracle_frames_parse_snapshot_and_live_events() {
+        let snap = message(
+            r#"{"channel":"oracle","type":"snapshot","snapshot":"initial","market":1,"height":123,"blockTimeMs":1767225600120,"state":"Committed","permission":"Satisfied","priceMicro":98500000000,"providerTimeMs":1767225600050,"reason":"Fresh","fundingRateBps":-3,"fundingRate":-31250,"cumulativeFunding":-1234567}"#,
+        );
+        let WsMessage::OracleSnapshot(s) = snap else {
+            panic!("{snap:?}")
+        };
+        assert_eq!(s.market, 1);
+        assert_eq!(s.height, 123);
+        assert_eq!(s.block_time_ms, Some(1_767_225_600_120));
+        assert_eq!(s.state, ReadState::Committed);
+        assert_eq!(s.permission, OraclePermission::Satisfied);
+        assert_eq!(s.price_micro, Some(98_500_000_000));
+        assert_eq!(s.provider_time_ms, Some(1_767_225_600_050));
+        assert_eq!(s.reason, Some(VerdictReason::Fresh));
+        assert_eq!(s.funding_rate_bps, Some(-3));
+        assert_eq!(s.funding_rate, Some(FundingRate(-31_250)));
+        assert_eq!(s.cumulative_funding, Some(-1_234_567));
+
+        let unavail = message(
+            r#"{"channel":"oracle","type":"snapshot","snapshot":"initial","market":2,"height":50,"state":"Unavailable","permission":"Unavailable","priceMicro":null,"providerTimeMs":null,"reason":null,"fundingRateBps":null,"fundingRate":null,"cumulativeFunding":null}"#,
+        );
+        let WsMessage::OracleSnapshot(u) = unavail else {
+            panic!("{unavail:?}")
+        };
+        assert_eq!(u.state, ReadState::Unavailable);
+        assert_eq!(u.permission, OraclePermission::Unavailable);
+        assert_eq!(
+            (u.price_micro, u.reason, u.funding_rate),
+            (None, None, None)
+        );
+
+        let cert = message(
+            r#"{"channel":"oracle","type":"oraclePriceCertified","market":1,"height":124,"blockTimeMs":1767225600500,"priceMicro":98600000000,"providerTimeMs":1767225600450,"validSources":"3","payload":{}}"#,
+        );
+        let WsMessage::OraclePriceCertified(c) = cert else {
+            panic!("{cert:?}")
+        };
+        assert_eq!(
+            c,
+            OraclePriceCertified {
+                market: 1,
+                height: 124,
+                block_time_ms: Some(1_767_225_600_500),
+                price_micro: 98_600_000_000,
+                provider_time_ms: 1_767_225_600_450,
+                valid_sources: Some(3),
+            }
+        );
+
+        let uncert = message(
+            r#"{"channel":"oracle","type":"oraclePriceUncertified","market":2,"height":124,"blockTimeMs":1767225600500,"status":"stale","reason":"expired_source","validSources":"0","payload":{}}"#,
+        );
+        let WsMessage::OraclePriceUncertified(uc) = uncert else {
+            panic!("{uncert:?}")
+        };
+        assert_eq!(uc.market, 2);
+        assert_eq!(uc.status, "stale");
+        assert_eq!(uc.reason, "expired_source");
+        assert_eq!(uc.valid_sources, Some(0));
+
+        let funding = message(
+            r#"{"channel":"oracle","type":"fundingApplied","market":1,"height":125,"blockTimeMs":1767225601000,"fundingRateBps":-3,"fundingRate":-31250,"cumulativeFunding":-1234567,"timestampMs":1767225600900,"payload":{}}"#,
+        );
+        let WsMessage::FundingApplied(f) = funding else {
+            panic!("{funding:?}")
+        };
+        assert_eq!(
+            f,
+            FundingApplied {
+                market: 1,
+                height: 125,
+                block_time_ms: Some(1_767_225_601_000),
+                funding_rate_bps: -3,
+                funding_rate: Some(FundingRate(-31_250)),
+                cumulative_funding: -1_234_567,
+                timestamp_ms: Some(1_767_225_600_900),
+            }
+        );
+
+        for bad in [
+            r#"{"channel":"oracle","type":"snapshot","market":1,"state":"Committed","permission":"Satisfied"}"#,
+            r#"{"channel":"oracle","type":"snapshot","market":1,"height":1,"state":"Bogus","permission":"Satisfied"}"#,
+            r#"{"channel":"oracle","type":"oraclePriceCertified","market":1,"height":1,"priceMicro":100}"#,
+            r#"{"channel":"oracle","type":"oraclePriceUncertified","market":1,"height":1,"status":"stale"}"#,
+            r#"{"channel":"oracle","type":"fundingApplied","market":1,"height":1,"fundingRateBps":1}"#,
+            r#"{"channel":"oracle","type":"oraclePriceCertified","market":1,"height":1,"priceMicro":100,"providerTimeMs":1,"validSources":300}"#,
+        ] {
+            assert!(
+                matches!(
+                    message(bad),
+                    WsMessage::Malformed {
+                        subscription: Some(Subscription::Oracle(1)),
+                        ..
+                    }
+                ),
+                "must report malformed: {bad}"
+            );
+        }
     }
 }

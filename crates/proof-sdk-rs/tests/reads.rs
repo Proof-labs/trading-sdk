@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 use proof_sdk_rs::{
     AccountEventsQuery, Address, CandleQuery, CandleResolution, ClientConfig, ClientTriggerId,
-    Conversion, Error, Event, EventId, HistoryInterval, HistoryQuery, InfoClient,
-    OrderHistoryQuery, PositionEpoch, ResolutionOutcome, ResolutionsQuery, Side, SnapshotPosition,
-    SortOrder, TriggerAvailability, TriggerLimbState, TriggerOutcomeReason, TriggerSlippageBps,
-    WithdrawalStatus,
+    Conversion, DepositAddress, Error, Event, EventId, HistoryInterval, HistoryQuery, InfoClient,
+    OraclePermission, OrderHistoryQuery, PositionEpoch, ReadState, ResolutionOutcome,
+    ResolutionsQuery, Side, SnapshotPosition, SortOrder, TriggerAvailability, TriggerLimbState,
+    TriggerOutcomeReason, TriggerSlippageBps, TxHash, WithdrawalStatus,
 };
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -953,4 +953,207 @@ async fn account_v2_refuses_missing_or_invalid_height() {
         assert!(matches!(info.account_v2(mm()).await, Err(Error::Decode(_))));
     }
     assert_eq!(requests(&log).len(), count);
+}
+
+#[tokio::test]
+async fn oracle_permissions_reads_and_validates_market() {
+    let h = |b: u8| vec![b; 32];
+    let policy = json!([
+        1_u64,
+        h(1),
+        h(2),
+        h(3),
+        1_000_u64,
+        2_000_u64,
+        2_000_u64,
+        [[1_u32, h(4), h(5), 6_u8], [2_u32, h(6), h(7), 6_u8]]
+    ]);
+    let verdict = json!([
+        42_u64,
+        1_500_u64,
+        "Fresh",
+        "Fresh",
+        [98_500_000_000_u64, 1_490_u64],
+        1_400_u64,
+        0_u32,
+        0b11_u8,
+        [1_490_u64, 1_485_u64],
+        [h(8), h(9)],
+        [98_500_000_000_u64, 1_490_u64],
+        [98_400_000_000_u64, 60_000_u64, 60_000_u64],
+        "Primary",
+        0_u8
+    ]);
+    let committed = data(&json!([
+        1_u32,
+        42_u64,
+        "Committed",
+        "Satisfied",
+        policy,
+        null,
+        verdict
+    ]));
+    let unavailable = data(&json!([
+        2_u32,
+        42_u64,
+        "Unavailable",
+        "Unavailable",
+        null,
+        null,
+        null
+    ]));
+    let (info, log) = fixture(vec![(200, committed), (200, unavailable)]).await;
+
+    let perms = info.oracle_permissions(1).await.unwrap();
+    assert_eq!(perms.market, 1);
+    assert_eq!(perms.finalized_height, 42);
+    assert_eq!(perms.state, ReadState::Committed);
+    assert_eq!(perms.oracle_permission, OraclePermission::Satisfied);
+    let v = perms.verdict.as_ref().expect("committed verdict");
+    assert_eq!(v.certified.as_ref().map(|c| c.price), Some(98_500_000_000));
+
+    let unavail = info.oracle_permissions(2).await.unwrap();
+    assert_eq!(unavail.state, ReadState::Unavailable);
+    assert_eq!(unavail.oracle_permission, OraclePermission::Unavailable);
+    assert!(unavail.verdict.is_none());
+
+    assert!(matches!(
+        info.oracle_permissions(0).await,
+        Err(Error::InvalidInput(_))
+    ));
+    let targets: Vec<String> = requests(&log).into_iter().map(|r| r.0).collect();
+    assert_eq!(
+        targets,
+        [
+            "GET /v1/oracle/permissions/1",
+            "GET /v1/oracle/permissions/2"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn committed_receipt_decodes_events_and_preserves_404() {
+    let hash_hex = "8D4D7F2C1A5E0B6F3C9A2E7D1B4F8A6C0E3D5B7A9C1E2F4A6B8D0C2E4F6A8B0C";
+    let hash = TxHash::from_hex(hash_hex).unwrap();
+    let (info, log) = fixture(vec![
+        (
+            200,
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                    "hash": hash_hex,
+                    "height": "105",
+                    "tx_result": {
+                        "code": 0,
+                        "log": "",
+                        "events": [{
+                            "type": "deposited",
+                            "attributes": [
+                                {"key": "owner", "value": MM},
+                                {"key": "amount", "value": "5000000"},
+                                {"key": "new_balance", "value": "5000000"}
+                            ]
+                        }]
+                    }
+                }
+            }),
+        ),
+        (404, json!({"error": "tx not found"})),
+    ])
+    .await;
+
+    let receipt = info.committed_receipt(hash).await.unwrap();
+    assert!(receipt.is_success());
+    assert_eq!(receipt.height, 105);
+    assert_eq!(receipt.hash, hash);
+    assert!(matches!(receipt.events.as_slice(), [Event::Deposited(d)] if d.amount == 5_000_000));
+
+    let err = info.committed_receipt(hash).await.unwrap_err();
+    assert!(matches!(err, Error::Http { status: 404, .. }));
+
+    let targets: Vec<String> = requests(&log).into_iter().map(|r| r.0).collect();
+    let expected = format!("GET /v1/tx/{hash}");
+    assert_eq!(targets, [expected.as_str(), expected.as_str()]);
+}
+
+#[tokio::test]
+async fn deposit_address_matches_conformance_fixture_and_rejects_malformed() {
+    let raw: Value =
+        serde_json::from_str(include_str!("../../../conformance/deposit-address.json"))
+            .expect("conformance fixture parses");
+    let account_hex = raw["account"].as_str().unwrap();
+    let owner: Address = account_hex.parse().unwrap();
+    let cases = raw["cases"].as_array().unwrap();
+
+    let mut answers: Vec<(u16, Value)> = cases
+        .iter()
+        .map(|case| {
+            let status = case["httpStatus"].as_u64().unwrap() as u16;
+            let body: Value = serde_json::from_str(case["body"].as_str().unwrap()).unwrap();
+            (status, body)
+        })
+        .collect();
+    // Append malformed 200 cases: wrong status, invalid pubkey, identical tokenAccount.
+    answers.push((
+        200,
+        json!({
+            "status": "pending",
+            "address": "9DEvTpg7J8BsrESCVrpP9FnBEEKXpC8MauxarCApCAyz",
+            "tokenAccount": "8MJF87ivAaBfc7yHkBztbGWyBgaAYTMFPrUdfcFfPQk6",
+            "createdAt": 1763520000
+        }),
+    ));
+    answers.push((
+        200,
+        json!({
+            "status": "ready",
+            "address": "11111111111111111111111111111111",
+            "tokenAccount": "8MJF87ivAaBfc7yHkBztbGWyBgaAYTMFPrUdfcFfPQk6",
+            "createdAt": null
+        }),
+    ));
+    answers.push((
+        200,
+        json!({
+            "status": "ready",
+            "address": "9DEvTpg7J8BsrESCVrpP9FnBEEKXpC8MauxarCApCAyz",
+            "tokenAccount": "9DEvTpg7J8BsrESCVrpP9FnBEEKXpC8MauxarCApCAyz",
+            "createdAt": null
+        }),
+    ));
+
+    let (info, log) = fixture(answers).await;
+
+    // 1. ready
+    let addr = info.deposit_address(owner).await.unwrap();
+    assert_eq!(
+        addr,
+        DepositAddress {
+            address: "9DEvTpg7J8BsrESCVrpP9FnBEEKXpC8MauxarCApCAyz".into(),
+            token_account: "8MJF87ivAaBfc7yHkBztbGWyBgaAYTMFPrUdfcFfPQk6".into(),
+            created_at: Some(1_763_520_000),
+        }
+    );
+    // 2..5. subAccount (403), rateLimited (429), paused (503), unavailable (503)
+    for expected_status in [403_u16, 429, 503, 503] {
+        let err = info.deposit_address(owner).await.unwrap_err();
+        assert!(
+            matches!(err, Error::Http { status, .. } if status == expected_status),
+            "expected HTTP {expected_status}, got {err:?}"
+        );
+    }
+    // 6..8. malformed 200 responses
+    for _ in 0..3 {
+        let err = info.deposit_address(owner).await.unwrap_err();
+        assert!(
+            matches!(err, Error::Decode(_)),
+            "expected decode error: {err:?}"
+        );
+    }
+
+    let expected_path = format!("GET /v1/deposit-address/{account_hex}");
+    for (target, _) in requests(&log) {
+        assert_eq!(target, expected_path);
+    }
 }

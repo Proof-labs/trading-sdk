@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use proof_sdk_rs::{
-    AccountAuth, Address, LocalSigner, Signer, Subscription, WsClient, WsConfig, WsMessage,
+    AccountAuth, Address, FundingRate, LocalSigner, OraclePermission, ReadState, Signer,
+    Subscription, VerdictReason, WsClient, WsConfig, WsMessage,
 };
 use serde_json::Value;
 use tokio::net::TcpListener;
@@ -470,4 +471,310 @@ async fn a_slow_consumer_keeps_a_busy_socket() {
         );
     }
     client.close();
+}
+
+#[tokio::test]
+async fn oracle_channel_drops_events_at_or_below_snapshot_height() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/ws", listener.local_addr().unwrap());
+
+    let server = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        let sub = read_json(&mut ws).await;
+        for frame in [
+            serde_json::json!({"type":"subscribed","id":sub["id"],"channel":"oracle"}).to_string(),
+            serde_json::json!({
+                "channel": "oracle",
+                "type": "snapshot",
+                "snapshot": "initial",
+                "market": 1,
+                "height": 100,
+                "blockTimeMs": 1_767_225_600_000_u64,
+                "state": "Committed",
+                "permission": "Satisfied",
+                "priceMicro": 98_500_000_000_u64,
+                "providerTimeMs": 1_767_225_599_900_u64,
+                "reason": "Fresh",
+                "fundingRateBps": -3,
+                "fundingRate": -31_250,
+                "cumulativeFunding": -1_000,
+            })
+            .to_string(),
+            // Already included in snapshot: must be dropped.
+            serde_json::json!({
+                "channel": "oracle",
+                "type": "oraclePriceCertified",
+                "market": 1,
+                "height": 100,
+                "priceMicro": 98_500_000_000_u64,
+                "providerTimeMs": 1_767_225_599_900_u64,
+                "validSources": "3",
+                "payload": {},
+            })
+            .to_string(),
+            serde_json::json!({
+                "channel": "oracle",
+                "type": "fundingApplied",
+                "market": 1,
+                "height": 99,
+                "fundingRateBps": -2,
+                "cumulativeFunding": -900,
+                "payload": {},
+            })
+            .to_string(),
+            // Live events above snapshot height: must be delivered.
+            serde_json::json!({
+                "channel": "oracle",
+                "type": "oraclePriceCertified",
+                "market": 1,
+                "height": 101,
+                "blockTimeMs": 1_767_225_600_500_u64,
+                "priceMicro": 98_600_000_000_u64,
+                "providerTimeMs": 1_767_225_600_450_u64,
+                "validSources": "3",
+                "payload": {},
+            })
+            .to_string(),
+            serde_json::json!({
+                "channel": "oracle",
+                "type": "oraclePriceUncertified",
+                "market": 1,
+                "height": 102,
+                "status": "stale",
+                "reason": "expired_source",
+                "validSources": "0",
+                "payload": {},
+            })
+            .to_string(),
+            serde_json::json!({
+                "channel": "oracle",
+                "type": "fundingApplied",
+                "market": 1,
+                "height": 102,
+                "fundingRateBps": -4,
+                "fundingRate": -40_000,
+                "cumulativeFunding": -1_400,
+                "timestampMs": 1_767_225_601_000_u64,
+                "payload": {},
+            })
+            .to_string(),
+        ] {
+            ws.send(Message::Text(frame.into())).await.unwrap();
+        }
+        while let Some(Ok(m)) = ws.next().await {
+            if m.is_close() {
+                break;
+            }
+        }
+        sub
+    });
+
+    let (client, mut rx) = WsClient::connect(WsConfig::new(url)).await.unwrap();
+    client.subscribe(Subscription::Oracle(1)).unwrap();
+
+    let WsMessage::OracleSnapshot(snap) = next(&mut rx).await else {
+        panic!("expected oracle snapshot")
+    };
+    assert_eq!(snap.market, 1);
+    assert_eq!(snap.height, 100);
+    assert_eq!(snap.state, ReadState::Committed);
+    assert_eq!(snap.permission, OraclePermission::Satisfied);
+    assert_eq!(snap.reason, Some(VerdictReason::Fresh));
+
+    let WsMessage::OraclePriceCertified(cert) = next(&mut rx).await else {
+        panic!("expected certified price at height 101")
+    };
+    assert_eq!((cert.height, cert.price_micro), (101, 98_600_000_000));
+
+    let WsMessage::OraclePriceUncertified(uncert) = next(&mut rx).await else {
+        panic!("expected uncertified event at height 102")
+    };
+    assert_eq!(
+        (
+            uncert.height,
+            uncert.status.as_str(),
+            uncert.reason.as_str()
+        ),
+        (102, "stale", "expired_source")
+    );
+
+    let WsMessage::FundingApplied(funding) = next(&mut rx).await else {
+        panic!("expected fundingApplied at height 102")
+    };
+    assert_eq!(
+        (
+            funding.height,
+            funding.funding_rate_bps,
+            funding.funding_rate,
+            funding.cumulative_funding
+        ),
+        (102, -4, Some(FundingRate(-40_000)), -1_400)
+    );
+
+    client.close();
+    let sub = server.await.unwrap();
+    assert_eq!(sub["method"], "subscribe");
+    assert_eq!(
+        sub["params"],
+        serde_json::json!({"channel": "oracle", "market": 1})
+    );
+}
+
+#[tokio::test]
+async fn orderbook_seq_gap_resubscribes_only_the_gapped_market() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/ws", listener.local_addr().unwrap());
+
+    let server = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        let sub1 = read_json(&mut ws).await;
+        let sub2 = read_json(&mut ws).await;
+
+        let snap = |market: u32, height: u64, seq: u64, bid: u64| {
+            serde_json::json!({
+                "channel": "orderbook",
+                "type": "snapshot",
+                "snapshot": "initial",
+                "market": market,
+                "height": height,
+                "seq": seq,
+                "bids": [[bid, 2, 1]],
+                "asks": [[bid + 1, 1, 1]],
+            })
+            .to_string()
+        };
+        let upd = |market: u32, height: u64, seq: u64, price: u64, last: bool| {
+            let mut v = serde_json::json!({
+                "channel": "orderbook",
+                "type": "update",
+                "market": market,
+                "height": height,
+                "seq": seq,
+                "side": "bid",
+                "price": price,
+                "totalQuantity": 3,
+                "orderCount": 1,
+            });
+            if last {
+                v["last"] = serde_json::json!(true);
+            }
+            v.to_string()
+        };
+
+        for frame in [
+            snap(1, 10, 5, 100),
+            snap(2, 10, 20, 200),
+            // Duplicate / already covered by snapshot: dropped without resubscribe.
+            upd(1, 10, 5, 99, true),
+            // Contiguous updates on both markets.
+            upd(1, 11, 6, 101, true),
+            upd(2, 11, 21, 201, true),
+            // Gap on market 1 (6 -> 9), followed by another pre-resync update (10).
+            upd(1, 12, 9, 102, false),
+            upd(1, 12, 10, 103, true),
+            // Market 2 stays contiguous and unaffected.
+            upd(2, 12, 22, 202, true),
+        ] {
+            ws.send(Message::Text(frame.into())).await.unwrap();
+        }
+
+        // Expect a resubscribe for market 1 alone.
+        let resub = read_json(&mut ws).await;
+        for frame in [snap(1, 12, 12, 105), upd(1, 13, 13, 106, true)] {
+            ws.send(Message::Text(frame.into())).await.unwrap();
+        }
+        while let Some(Ok(m)) = ws.next().await {
+            if m.is_close() {
+                break;
+            }
+        }
+        (sub1, sub2, resub)
+    });
+
+    let (client, mut rx) = WsClient::connect(WsConfig::new(url)).await.unwrap();
+    client.subscribe(Subscription::Orderbook(1)).unwrap();
+    client.subscribe(Subscription::Orderbook(2)).unwrap();
+
+    assert!(matches!(
+        next(&mut rx).await,
+        WsMessage::OrderbookSnapshot {
+            market: 1,
+            height: Some(10),
+            seq: Some(5),
+            ..
+        }
+    ));
+    assert!(matches!(
+        next(&mut rx).await,
+        WsMessage::OrderbookSnapshot {
+            market: 2,
+            height: Some(10),
+            seq: Some(20),
+            ..
+        }
+    ));
+    assert!(matches!(
+        next(&mut rx).await,
+        WsMessage::OrderbookUpdate {
+            market: 1,
+            height: Some(11),
+            seq: Some(6),
+            last: true,
+            ..
+        }
+    ));
+    assert!(matches!(
+        next(&mut rx).await,
+        WsMessage::OrderbookUpdate {
+            market: 2,
+            height: Some(11),
+            seq: Some(21),
+            last: true,
+            ..
+        }
+    ));
+    // Market 1's gapped updates (9, 10) must NOT be delivered; market 2's seq 22 arrives next.
+    assert!(matches!(
+        next(&mut rx).await,
+        WsMessage::OrderbookUpdate {
+            market: 2,
+            height: Some(12),
+            seq: Some(22),
+            last: true,
+            ..
+        }
+    ));
+    // Then market 1's resync snapshot and contiguous update.
+    let WsMessage::OrderbookSnapshot {
+        market,
+        height,
+        seq,
+        book,
+    } = next(&mut rx).await
+    else {
+        panic!("expected market 1 resync snapshot")
+    };
+    assert_eq!((market, height, seq), (1, Some(12), Some(12)));
+    assert_eq!(book.best_bid().unwrap().price, 105);
+
+    assert!(matches!(
+        next(&mut rx).await,
+        WsMessage::OrderbookUpdate {
+            market: 1,
+            height: Some(13),
+            seq: Some(13),
+            last: true,
+            ..
+        }
+    ));
+
+    client.close();
+    let (_sub1, _sub2, resub) = server.await.unwrap();
+    assert_eq!(resub["method"], "subscribe");
+    assert_eq!(
+        resub["params"],
+        serde_json::json!({"channel": "orderbook", "market": 1})
+    );
 }
