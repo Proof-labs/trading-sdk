@@ -135,6 +135,18 @@ describe("ExchangeClient httpTransport", () => {
       read: (client: ExchangeClient, signal?: AbortSignal) =>
         client.queryOrderbook(7, signal ? { signal } : { timeoutMs: 25 }),
     },
+    {
+      name: "queryOpenOrders",
+      read: (client: ExchangeClient) => client.queryOpenOrders(ownerHex),
+    },
+    {
+      name: "queryMarketListing",
+      read: (client: ExchangeClient) => client.queryMarketListing(),
+    },
+    {
+      name: "queryEventListing",
+      read: (client: ExchangeClient) => client.queryEventListing(),
+    },
   ];
   it.each(wasmReads)(
     "$name preserves caller cancellation during WASM setup",
@@ -143,8 +155,11 @@ describe("ExchangeClient httpTransport", () => {
         .spyOn(wasmLoader, "ready")
         .mockImplementation(() => new Promise(() => {}));
       const httpTransport = vi.fn(async () => packed([]));
-      const client = new ExchangeClient({ httpTransport });
       const controller = new AbortController();
+      const client = new ExchangeClient({
+        httpTransport,
+        readOptions: { signal: controller.signal },
+      });
       const reason = new Error("cancel decoder setup");
       const pending = read(client, controller.signal);
       expect(prepare).toHaveBeenCalledOnce();
@@ -169,7 +184,10 @@ describe("ExchangeClient httpTransport", () => {
       .spyOn(wasmLoader, "ready")
       .mockImplementation(() => new Promise(() => {}));
     const httpTransport = vi.fn(async () => packed([]));
-    const client = new ExchangeClient({ httpTransport });
+    const client = new ExchangeClient({
+      httpTransport,
+      readOptions: { timeoutMs: 25 },
+    });
     const result = expect(read(client)).rejects.toMatchObject({
       name: "GatewayReadError",
       kind: "deadline",
@@ -199,12 +217,20 @@ describe("ExchangeClient httpTransport", () => {
 
   it("passes configured read cancellation through owner-scoped POSTs", async () => {
     const controller = new AbortController();
-    const transport = vi.fn(() => new Promise<Response>(() => {}));
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const transport = vi.fn(() => {
+      markStarted();
+      return new Promise<Response>(() => {});
+    });
     const client = new ExchangeClient({
       readOptions: { signal: controller.signal },
       httpTransport: transport,
     });
     const query = client.queryOpenOrders(ownerHex);
+    await started;
     const reason = new Error("owner read cancelled");
     controller.abort(reason);
     await expect(query).rejects.toBe(reason);

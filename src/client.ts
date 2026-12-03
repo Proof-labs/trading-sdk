@@ -1592,7 +1592,7 @@ export class ExchangeClient {
     body: string = JSON.stringify(info),
   ): Promise<Record<string, unknown>> {
     if (!this.useGateway) {
-      return this.apiJson(`${this.apiUrl}${nodePath}`, "account");
+      return this.apiWireJson(`${this.apiUrl}${nodePath}`, "account");
     }
     return (await boundedGatewayJson(
       `${this.gatewayUrl}/info`,
@@ -1608,8 +1608,17 @@ export class ExchangeClient {
           },
         },
         maxBytes: LEGACY_READ_MAX_BYTES,
+        prepare: initWasm,
       },
     )) as Record<string, unknown>;
+  }
+
+  private apiWireJson(
+    url: string,
+    purpose: "account" | "query" = "query",
+    options?: BoundedReadOptions,
+  ): Promise<Record<string, unknown>> {
+    return this.apiJson(url, purpose, options, initWasm);
   }
 
   private async apiJson(
@@ -1671,11 +1680,10 @@ export class ExchangeClient {
     options?: BoundedReadOptions,
   ): Promise<Orderbook> {
     const path = `/v1/orderbook/${market}`;
-    const json = await this.apiJson(
+    const json = await this.apiWireJson(
       `${this.readBaseUrl}${path}`,
       "query",
       options,
-      initWasm,
     );
     return asReadError("data", () => {
       const bytes = fromBase64(requireEncodedData(json, path));
@@ -1697,9 +1705,9 @@ export class ExchangeClient {
    *  market with zeroed fields rather than an error. */
   async queryFunding(market: number): Promise<FundingInfo> {
     const path = `/v1/funding/${market}`;
-    const json = await this.apiJson(`${this.readBaseUrl}${path}`);
+    const json = await this.apiWireJson(`${this.readBaseUrl}${path}`);
     const bytes = fromBase64(requireEncodedData(json, path));
-    return decodeFundingInfo(await this.strictDecode(bytes));
+    return decodeFundingInfo(strictDecodeMessagePack(bytes));
   }
 
   /** One atomic committed inventory. Requires explicit chainId; never falls
@@ -1718,11 +1726,10 @@ export class ExchangeClient {
   /** List all registered market configs. */
   async queryMarkets(options?: BoundedReadOptions): Promise<MarketConfig[]> {
     const path = "/v1/markets";
-    const json = await this.apiJson(
+    const json = await this.apiWireJson(
       `${this.readBaseUrl}${path}`,
       "query",
       options,
-      initWasm,
     );
     return asReadError("data", () => {
       const bytes = fromBase64(requireEncodedData(json, path));
@@ -1739,9 +1746,8 @@ export class ExchangeClient {
    *  own, a missing envelope, or a payload that is not a list or fails the
    *  strict preflight is a refusal. */
   async queryMarketListing(): Promise<MarketListing> {
-    const json = await this.apiJson(`${this.readBaseUrl}/v1/markets`);
+    const json = await this.apiWireJson(`${this.readBaseUrl}/v1/markets`);
     const bytes = fromBase64(requireEncodedData(json, "/v1/markets"));
-    await initWasm();
     const wasm = getWasm();
     let decoded: {
       markets: unknown[];
@@ -1775,9 +1781,8 @@ export class ExchangeClient {
    *  not a list, or one that fails the strict MessagePack preflight is a
    *  refusal. */
   async queryEventListing(): Promise<EventListing> {
-    const json = await this.apiJson(`${this.readBaseUrl}/v1/events`);
+    const json = await this.apiWireJson(`${this.readBaseUrl}/v1/events`);
     const bytes = fromBase64(requireEncodedData(json, "/v1/events"));
-    await initWasm();
     let decoded: {
       events: unknown[];
       refusedRows: RefusedEventRow[];
@@ -1799,8 +1804,8 @@ export class ExchangeClient {
    *  conditional attached to it. Fail-closed: a missing envelope or
    *  malformed row is a refusal. */
   async queryEvents(): Promise<EventInfo[]> {
-    const json = await this.apiJson(`${this.readBaseUrl}/v1/events`);
-    const raw = await this.decodeRead(
+    const json = await this.apiWireJson(`${this.readBaseUrl}/v1/events`);
+    const raw = this.decodeReadReady(
       "Events",
       fromBase64(requireEncodedData(json, "/v1/events")),
     );
@@ -1842,9 +1847,12 @@ export class ExchangeClient {
       throw new Error("trigger owner must be a 40-character hex address");
     }
     const path = `/v1/triggers/${hex.toLowerCase()}`;
-    const json = await this.apiJson(`${this.readBaseUrl}${path}`, "account");
+    const json = await this.apiWireJson(
+      `${this.readBaseUrl}${path}`,
+      "account",
+    );
     const bytes = fromBase64(requireEncodedData(json, path));
-    return decodePositionTriggerInfos(await this.strictDecode(bytes));
+    return decodePositionTriggerInfos(strictDecodeMessagePack(bytes));
   }
 
   /** Read the fail-closed next-height trigger admission predicate. Heights
@@ -1882,9 +1890,9 @@ export class ExchangeClient {
   async queryOraclePermissions(market: number): Promise<OraclePermissions> {
     validateOraclePermissionMarket(market);
     const path = `/v1/oracle/permissions/${market}`;
-    const json = await this.apiJson(`${this.readBaseUrl}${path}`);
+    const json = await this.apiWireJson(`${this.readBaseUrl}${path}`);
     const bytes = fromBase64(requireEncodedData(json, path));
-    return decodeOraclePermissions(await this.strictDecode(bytes), market);
+    return decodeOraclePermissions(strictDecodeMessagePack(bytes), market);
   }
 
   /** Immutable owner-bearing trigger lifecycle history. This always uses the
@@ -2015,13 +2023,13 @@ export class ExchangeClient {
    * differently.
    */
   async queryAdminSignerRegistry(): Promise<AdminSignerRegistry | null> {
-    const json = await this.apiJson(
+    const json = await this.apiWireJson(
       `${this.readBaseUrl}/v1/admin/signer-registry`,
     );
     const bytes = fromBase64(
       requireEncodedData(json, "/v1/admin/signer-registry"),
     );
-    return decodeAdminSignerRegistryInfo(await this.strictDecode(bytes));
+    return decodeAdminSignerRegistryInfo(strictDecodeMessagePack(bytes));
   }
 
   /**
@@ -2032,9 +2040,11 @@ export class ExchangeClient {
    * empty set.
    */
   async queryAuthorities(): Promise<AuthoritiesSnapshot> {
-    const json = await this.apiJson(`${this.readBaseUrl}/v1/admin/authorities`);
+    const json = await this.apiWireJson(
+      `${this.readBaseUrl}/v1/admin/authorities`,
+    );
     const bytes = fromBase64(requireEncodedData(json, "/v1/admin/authorities"));
-    return decodeAuthoritiesSnapshot(await this.strictDecode(bytes));
+    return decodeAuthoritiesSnapshot(strictDecodeMessagePack(bytes));
   }
 
   /**
@@ -2042,9 +2052,9 @@ export class ExchangeClient {
    * ledger via the gateway proxy (`GET /v1/upgrades`).
    */
   async queryUpgrades(): Promise<UpgradesInfo> {
-    const json = await this.apiJson(`${this.readBaseUrl}/v1/upgrades`);
+    const json = await this.apiWireJson(`${this.readBaseUrl}/v1/upgrades`);
     const bytes = fromBase64(requireEncodedData(json, "/v1/upgrades"));
-    return decodeUpgradesInfo(await this.strictDecode(bytes));
+    return decodeUpgradesInfo(strictDecodeMessagePack(bytes));
   }
 
   /**
@@ -2054,9 +2064,9 @@ export class ExchangeClient {
    */
   async queryLiquidationConfig(): Promise<LiquidationConfigInfo> {
     const path = "/v1/liquidation-config";
-    const json = await this.apiJson(`${this.readBaseUrl}${path}`);
+    const json = await this.apiWireJson(`${this.readBaseUrl}${path}`);
     const bytes = fromBase64(requireEncodedData(json, path));
-    return decodeLiquidationConfigInfo(await this.strictDecode(bytes));
+    return decodeLiquidationConfigInfo(strictDecodeMessagePack(bytes));
   }
 
   /**
@@ -2091,11 +2101,11 @@ export class ExchangeClient {
     if (opts?.cursor != null) params.set("cursor", String(opts.cursor));
     if (opts?.limit != null) params.set("limit", String(opts.limit));
     const qs = params.toString();
-    const json = await this.apiJson(
+    const json = await this.apiWireJson(
       `${this.readBaseUrl}/v1/proposals${qs ? `?${qs}` : ""}`,
     );
     const bytes = fromBase64(requireEncodedData(json, "/v1/proposals"));
-    return decodeProposalPage(await this.strictDecode(bytes));
+    return decodeProposalPage(strictDecodeMessagePack(bytes));
   }
 
   /** One order by id (`POST /info` `orderStatus`), with exact bigint
@@ -2124,7 +2134,6 @@ export class ExchangeClient {
       )
     )
       throw new Error("Invalid order status data envelope");
-    await initWasm();
     const order = getWasm().decode_order_status(fromBase64(encoded), orderId);
     return order === null ? null : openOrdersFromWasm([order])[0];
   }
@@ -2154,7 +2163,6 @@ export class ExchangeClient {
     )
       throw new Error("Invalid open orders data envelope");
     const bytes = fromBase64(encoded);
-    await initWasm();
     return openOrdersFromWasm(getWasm().decode_open_orders(bytes, owner));
   }
 
@@ -2172,7 +2180,7 @@ export class ExchangeClient {
       `{"type":"withdrawalStatus","withdrawalId":${id}}`,
     );
     const bytes = fromBase64(json.data as string);
-    const raw = await this.strictDecode(bytes);
+    const raw = strictDecodeMessagePack(bytes);
     if (raw === null) return null;
     if (!Array.isArray(raw)) {
       throw new GatewayReadError(
@@ -2219,8 +2227,11 @@ export class ExchangeClient {
     if (params?.limit != null) query.set("limit", String(params.limit));
     const qs = query.toString();
     const route = `${path}${qs ? `?${qs}` : ""}`;
-    const json = await this.apiJson(`${this.readBaseUrl}${route}`);
-    return this.decodeRead(kind, fromBase64(requireEncodedData(json, route)));
+    const json = await this.apiWireJson(`${this.readBaseUrl}${route}`);
+    return this.decodeReadReady(
+      kind,
+      fromBase64(requireEncodedData(json, route)),
+    );
   }
 
   /** The bridge's state: `Active`, `Paused`, or `WithdrawalBacklog` (active,
@@ -2332,9 +2343,12 @@ export class ExchangeClient {
     }
     const owner = hex.toLowerCase();
     const path = `/v1/account/${owner}/state`;
-    const json = await this.apiJson(`${this.readBaseUrl}${path}`, "account");
+    const json = await this.apiWireJson(
+      `${this.readBaseUrl}${path}`,
+      "account",
+    );
     return decodeAccountState(
-      await this.strictDecode(fromBase64(requireEncodedData(json, path))),
+      strictDecodeMessagePack(fromBase64(requireEncodedData(json, path))),
       owner,
     );
   }
@@ -2347,7 +2361,7 @@ export class ExchangeClient {
       `/v1/account/${hex}`,
     );
     return accountInfoFromWasm(
-      await this.decodeRead("Account", fromBase64(json.data as string)),
+      this.decodeReadReady("Account", fromBase64(json.data as string)),
     );
   }
 
@@ -2359,7 +2373,7 @@ export class ExchangeClient {
     if (!/^[0-9a-f]{40}$/.test(owner)) {
       throw new Error("account owner must be a 40-character hex address");
     }
-    const json = await this.apiJson(
+    const json = await this.apiWireJson(
       `${this.readBaseUrl}/v2/account/${owner}`,
       "account",
     );
@@ -2372,7 +2386,7 @@ export class ExchangeClient {
       throw new Error("account v2 height must be a non-negative safe integer");
     }
     const account = accountViewFromWasm(
-      await this.decodeRead(
+      this.decodeReadReady(
         "AccountV2",
         fromBase64(requireEncodedData(json, "account v2")),
       ),
