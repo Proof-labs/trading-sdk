@@ -3,12 +3,16 @@ import { readFileSync } from "node:fs";
 const { version: manifestVersion } = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 );
-const { BASE_VERSION, RUN_NUMBER } = process.env;
+const baseVersion = readFileSync(
+  new URL("../npm-next-base", import.meta.url),
+  "utf8",
+).trim();
+const { RUN_NUMBER } = process.env;
 const stableVersion = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 
 if (
   !stableVersion.test(manifestVersion) ||
-  !stableVersion.test(BASE_VERSION ?? "") ||
+  !stableVersion.test(baseVersion) ||
   !/^[1-9][0-9]*$/.test(RUN_NUMBER ?? "")
 ) {
   throw new Error(
@@ -17,7 +21,7 @@ if (
 }
 
 const manifestParts = manifestVersion.split(".").map(BigInt);
-const baseParts = BASE_VERSION.split(".").map(BigInt);
+const baseParts = baseVersion.split(".").map(BigInt);
 const firstDifference = baseParts.findIndex(
   (part, index) => part !== manifestParts[index],
 );
@@ -26,8 +30,8 @@ if (
   baseParts[firstDifference] < manifestParts[firstDifference]
 ) {
   throw new Error(
-    `Preview base ${BASE_VERSION} must be ahead of ${manifestVersion}`,
+    `Update .github/npm-next-base: ${baseVersion} must be ahead of ${manifestVersion}`,
   );
 }
 
-console.log(`${BASE_VERSION}-next.${RUN_NUMBER}`);
+console.log(`${baseVersion}-next.${RUN_NUMBER}`);

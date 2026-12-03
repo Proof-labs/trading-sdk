@@ -10,8 +10,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - **npm `next` channel:** once enabled, CI publishes browser-tested previews
-  from `dev` as `<preview-base>-next.<run>` under the `next` dist-tag. Consumers
-  can pin the exact version. Superseded runs can be skipped.
+  from `dev` to `@proof-labs/trading-sdk-next`. Consumers can alias an exact
+  prerelease under the stable SDK import. Superseded runs can be skipped.
 - **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
   `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
   `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is

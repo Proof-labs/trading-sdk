@@ -13,3 +13,7 @@
 /src/types.ts     @aleksandr-proof
 /crates/          @aleksandr-proof
 /python/          @aleksandr-proof
+/.github/workflows/                 @aleksandr-proof
+/.github/scripts/                   @aleksandr-proof
+/.github/npm-next-base              @aleksandr-proof
+/scripts/prepare-browser-smoke.mjs  @aleksandr-proof
