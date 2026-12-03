@@ -194,6 +194,21 @@ export function bytesToHex(bytes: Uint8Array): string {
     .join("");
 }
 
+// Check before writing to a byte array, DataView, or a wasm-bindgen integer.
+export function checkSeq(seq: bigint): bigint {
+  if (typeof seq !== "bigint" || seq < 0n || seq > 0xffff_ffff_ffff_ffffn) {
+    throw new RangeError(`seq must be a u64 bigint, got ${String(seq)}`);
+  }
+  return seq;
+}
+
+export function checkActionType(actionType: number): number {
+  if (!Number.isInteger(actionType) || actionType < 0 || actionType > 0xff) {
+    throw new RangeError(`actionType must be a byte, got ${actionType}`);
+  }
+  return actionType;
+}
+
 /**
  * Construct the deterministic signing message for a transaction.
  *
@@ -202,6 +217,7 @@ export function bytesToHex(bytes: Uint8Array): string {
  * Matches Rust `signing_message()` in `crypto.rs`. The `chainId`
  * argument must be 32 bytes — usually `chainIdFromString(cometbft_chain_id)`
  * or `UNBOUND_CHAIN_ID` for unit-test-only use.
+ * Throws `RangeError` if `actionType` is not a byte or `seq` is not a u64 bigint.
  */
 export function signingMessage(
   chainId: Uint8Array,
@@ -212,6 +228,8 @@ export function signingMessage(
   if (chainId.length !== 32) {
     throw new Error(`chain_id must be 32 bytes, got ${chainId.length}`);
   }
+  checkActionType(actionType);
+  checkSeq(seq);
   const msg = new Uint8Array(
     DOMAIN_PREFIX.length + 32 + 1 + 8 + payload.length,
   );

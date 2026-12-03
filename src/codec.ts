@@ -16,7 +16,7 @@ import {
   toWasmFields,
   fromWasmFields,
 } from "./codec-adapter.js";
-import { DOMAIN_PREFIX } from "./crypto.js";
+import { checkActionType, checkSeq, DOMAIN_PREFIX } from "./crypto.js";
 
 /**
  * The action payload codec and signing now run through the WASM build of the
@@ -145,22 +145,6 @@ function encodeAnyPayloadBytes(action: DecodedAction): Uint8Array {
 export function encodePayloadBytes(action: Action): Uint8Array {
   requireOperatorReceiptSignatureFloor(action);
   return encodeAnyPayloadBytes(action);
-}
-
-// wasm-bindgen wraps out-of-range integers silently, which would sign a
-// different seq or action type than the caller passed.
-function checkSeq(seq: bigint): bigint {
-  if (typeof seq !== "bigint" || seq < 0n || seq > 0xffff_ffff_ffff_ffffn) {
-    throw new RangeError(`seq must be a u64 bigint, got ${String(seq)}`);
-  }
-  return seq;
-}
-
-function checkActionType(actionType: number): number {
-  if (!Number.isInteger(actionType) || actionType < 0 || actionType > 0xff) {
-    throw new RangeError(`actionType must be a byte, got ${actionType}`);
-  }
-  return actionType;
 }
 
 /**
