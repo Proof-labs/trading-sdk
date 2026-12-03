@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use proof_trading_sdk::codec::{self, ActionType};
 use proof_trading_sdk::gateway::{
     CommittedReceipt, ErrorKind as GatewayErrorKind, MaintenanceMode, PreAdmissionRefusal,
     RetryAfter, SubmissionOutcome, TxHash,
@@ -198,6 +199,48 @@ fn read_order_lists(receipt: Receipt) -> Result<Receipt> {
         });
     }
     Ok(receipt)
+}
+
+fn read_signed_order_lists(receipt: Receipt, tx: &SignedTx) -> Result<Receipt> {
+    let receipt = read_order_lists(receipt)?;
+    if !receipt.is_success()
+        || !codec::decode_tx_raw(&tx.bytes)
+            .is_ok_and(|raw| raw.action_type == ActionType::AmendOrders as u8)
+    {
+        return Ok(receipt);
+    }
+
+    if amend_report_matches(&receipt, tx) {
+        Ok(receipt)
+    } else {
+        Err(Error::OrderResultUnreadable {
+            receipt: Box::new(receipt),
+        })
+    }
+}
+
+fn amend_report_matches(receipt: &Receipt, tx: &SignedTx) -> bool {
+    let Ok(decoded) = codec::decode_tx(&tx.bytes) else {
+        return false;
+    };
+    let Action::AmendOrders(batch) = decoded.action else {
+        return false;
+    };
+    let mut reports = receipt.events.iter().filter_map(|event| match event {
+        Event::OrdersAmended(report) => Some(report),
+        _ => None,
+    });
+    let Some(report) = reports.next() else {
+        return false;
+    };
+    let ids = report.orders.iter().map(|entry| match entry {
+        OrderAmendment::Amended { order_id, .. } | OrderAmendment::Refused { order_id, .. } => {
+            *order_id
+        }
+    });
+    reports.next().is_none()
+        && report.owner.to_bytes() == batch.owner
+        && ids.eq(batch.amends.as_slice().iter().map(|entry| entry.order_id))
 }
 
 /// The reduce-only market entry flattening a position held on `side` for
@@ -639,7 +682,9 @@ impl ExchangeClient {
             })?;
         let wait = retry_after(s.retry_after);
         let status = match status(s.outcome) {
-            TxStatus::Committed(receipt) => TxStatus::Committed(read_order_lists(receipt)?),
+            TxStatus::Committed(receipt) => {
+                TxStatus::Committed(read_signed_order_lists(receipt, tx)?)
+            }
             other => other,
         };
         Ok(Submitted {
@@ -673,7 +718,7 @@ impl ExchangeClient {
     pub async fn submit_and_wait(&self, action: &Action, timeout: Duration) -> Result<Submitted> {
         let mut submitted = self.submit(action).await?;
         if submitted.is_pending() {
-            let receipt = match self.wait_for_receipt(submitted.tx.hash, timeout).await {
+            let receipt = match self.wait_for_signed_receipt(&submitted.tx, timeout).await {
                 Ok(receipt) => receipt,
                 Err(e @ (Error::ReceiptTimeout { .. } | Error::OrderResultUnreadable { .. })) => {
                     return Err(e)
@@ -718,6 +763,23 @@ impl ExchangeClient {
             }
             delay = (delay + RECEIPT_POLL_STEP).min(RECEIPT_POLL_MAX);
         }
+    }
+
+    /// Poll for a signed transaction and verify that a successful batch amend
+    /// reports an outcome for each submitted entry in order. Keep the
+    /// [`SignedTx`] when a submission is pending so the report can be checked.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::wait_for_receipt`], including [`Error::OrderResultUnreadable`]
+    /// if the committed batch report is missing or does not match the action.
+    pub async fn wait_for_signed_receipt(
+        &self,
+        tx: &SignedTx,
+        timeout: Duration,
+    ) -> Result<Receipt> {
+        let receipt = self.wait_for_receipt(tx.hash, timeout).await?;
+        read_signed_order_lists(receipt, tx)
     }
 
     // -- order helpers --------------------------------------------------------
@@ -869,9 +931,10 @@ impl ExchangeClient {
     }
 
     /// Amend 1 to 100 resting orders under one signature, each amended or
-    /// refused on its own ([`actions::amend_orders`]). The transaction
-    /// succeeds; [`Receipt::amendments`] / [`Submitted::amendments`] say what
-    /// each entry did.
+    /// refused on its own ([`actions::amend_orders`]). On commit,
+    /// [`Receipt::amendments`] / [`Submitted::amendments`] say what each
+    /// entry did. Use [`Self::wait_for_signed_receipt`] with the returned
+    /// transaction when submission is pending.
     ///
     /// # Errors
     ///

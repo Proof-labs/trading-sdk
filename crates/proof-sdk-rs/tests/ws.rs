@@ -758,7 +758,15 @@ async fn orderbook_seq_gap_resubscribes_only_the_gapped_market() {
             ..
         }
     ));
-    // Market 1's gapped updates (9, 10) must NOT be delivered; market 2's seq 22 arrives next.
+    assert!(matches!(
+        next(&mut rx).await,
+        WsMessage::OrderbookGap {
+            market: 1,
+            expected_seq: 7,
+            received_seq: 9,
+        }
+    ));
+    // Market 1's gapped deltas are suppressed; market 2 still advances.
     assert!(matches!(
         next(&mut rx).await,
         WsMessage::OrderbookUpdate {
@@ -800,4 +808,91 @@ async fn orderbook_seq_gap_resubscribes_only_the_gapped_market() {
         resub["params"],
         serde_json::json!({"channel": "orderbook", "market": 1})
     );
+}
+
+#[tokio::test]
+async fn gapped_book_waits_for_a_snapshot_after_refusal_or_ack() {
+    use serde_json::json;
+
+    for refused in [true, false] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/ws", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            let _ = read_json(&mut ws).await;
+            let _ = read_json(&mut ws).await;
+            let snapshot = |market| {
+                json!({"channel":"orderbook","type":"snapshot","market":market,"seq":1,
+                       "bids":[],"asks":[]})
+            };
+            let update = |market, seq| {
+                json!({"channel":"orderbook","type":"update","market":market,"seq":seq,
+                       "side":"bid","price":100,"totalQuantity":2,"orderCount":1})
+            };
+            for frame in [snapshot(1), snapshot(2), update(1, 3), update(1, 4)] {
+                ws.send(Message::Text(frame.to_string().into()))
+                    .await
+                    .unwrap();
+            }
+            let resub = read_json(&mut ws).await;
+            assert_eq!(resub["params"]["market"], 1);
+            let reply = if refused {
+                json!({"type":"error","id":resub["id"],"code":429,"error":"rate limited"})
+            } else {
+                json!({"type":"subscribed","id":resub["id"],"channel":"orderbook","snapshot":"resent"})
+            };
+            // A snapshot older than the gap cannot restore the book either.
+            for frame in [reply, snapshot(1), update(1, 5), update(2, 2)] {
+                ws.send(Message::Text(frame.to_string().into()))
+                    .await
+                    .unwrap();
+            }
+            while let Some(Ok(message)) = ws.next().await {
+                if message.is_close() {
+                    break;
+                }
+            }
+        });
+
+        let config = WsConfig::new(url)
+            .with_subscribe_timeout(Duration::from_millis(500))
+            .with_reconnect(false);
+        let (client, mut rx) = WsClient::connect(config).await.unwrap();
+        client.subscribe(Subscription::Orderbook(1)).unwrap();
+        client.subscribe(Subscription::Orderbook(2)).unwrap();
+        for market in [1, 2] {
+            assert!(matches!(
+                next(&mut rx).await,
+                WsMessage::OrderbookSnapshot { market: got, .. } if got == market
+            ));
+        }
+        assert!(matches!(
+            next(&mut rx).await,
+            WsMessage::OrderbookGap { market: 1, .. }
+        ));
+        if refused {
+            assert!(matches!(
+                next(&mut rx).await,
+                WsMessage::Refused {
+                    subscription: Some(Subscription::Orderbook(1)),
+                    code: Some(429),
+                    ..
+                }
+            ));
+        }
+        assert!(matches!(
+            next(&mut rx).await,
+            WsMessage::OrderbookUpdate {
+                market: 2,
+                seq: Some(2),
+                ..
+            }
+        ));
+        assert!(matches!(
+            next(&mut rx).await,
+            WsMessage::Disconnected { reason } if reason == "orderbook snapshot timeout for market 1"
+        ));
+        server.await.unwrap();
+    }
 }

@@ -39,6 +39,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         match msg {
             WsMessage::OrderbookSnapshot { book: b, .. } => book = b,
             WsMessage::OrderbookUpdate { side, level, .. } => book.apply(side, level),
+            WsMessage::OrderbookGap { .. } | WsMessage::Disconnected { .. } => {
+                book = Orderbook::default();
+                println!("{msg:?}");
+            }
             WsMessage::Reconnected => println!("reconnected; books will re-snapshot"),
             other => println!("{other:?}"),
         }

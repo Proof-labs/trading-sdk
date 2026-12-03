@@ -21,6 +21,9 @@ for commands and the [CI workflow](../.github/workflows/ci.yml) for automation.
 
 `account-v2.hex` pins the engine map-encoded account response. The Rust,
 TypeScript and Python account-v2 tests share these exact bytes.
+`account-v2-legacy.hex` pins the previous response without `orders` for
+mixed-version gateway rollouts. Retire its adapter and fixture once every
+supported gateway serves the account response with `orders`.
 
 ## Layout
 

@@ -331,8 +331,13 @@ fn decode_markets_snapshot<'py>(
 /// Decode map-encoded account valuation through the shared wire type.
 #[pyfunction]
 fn decode_account_view<'py>(py: Python<'py>, bytes: &[u8]) -> PyResult<Bound<'py, PyAny>> {
-    let view = core_sdk::query::decode_account_view(bytes).map_err(PyValueError::new_err)?;
-    pythonize::pythonize(py, &view).map_err(map_pythonize_err)
+    let (view, orders_available) =
+        core_sdk::query::decode_account_view_with_orders(bytes).map_err(PyValueError::new_err)?;
+    let account = pythonize::pythonize(py, &view).map_err(map_pythonize_err)?;
+    if !orders_available {
+        account.cast::<PyDict>()?.del_item("orders")?;
+    }
+    Ok(account)
 }
 
 /// Decode raw settled account facts through the shared wire AccountStateInfo.

@@ -2,7 +2,7 @@
 
 use std::io::Cursor;
 
-use proof_trading_sdk::query::{decode_account_view, AccountView};
+use proof_trading_sdk::query::{decode_account_view, decode_account_view_with_orders, AccountView};
 use proof_wire::query_v2::SettlementReferenceUnavailable as Reason;
 use rmpv::{decode::read_value, encode::write_value, Value};
 
@@ -76,6 +76,25 @@ fn engine_vector_preserves_exact_valuation_fields() {
     assert_eq!(view.orders[0].order_id, 77);
     assert_eq!(view.orders[0].remaining_quantity, 4);
     assert!(view.orders[0].post_only);
+}
+
+#[test]
+fn legacy_orders_are_distinct_from_reported_empty_orders() {
+    let legacy = hex::decode(include_str!("../../../conformance/account-v2-legacy.hex").trim())
+        .expect("legacy engine fixture must be valid hex");
+    let (legacy, orders_available) =
+        decode_account_view_with_orders(&legacy).expect("legacy account must decode");
+    assert!(!orders_available);
+    assert_eq!(legacy.positions[0].valuation_price, Some(55));
+
+    let mut empty = value();
+    set_field(&mut empty, "orders", Value::Array(Vec::new()));
+    let mut bytes = Vec::new();
+    write_value(&mut bytes, &empty).expect("empty orders fixture must encode");
+    let (empty, orders_available) =
+        decode_account_view_with_orders(&bytes).expect("empty orders must decode");
+    assert!(orders_available);
+    assert!(empty.orders.is_empty());
 }
 
 #[test]
@@ -167,11 +186,11 @@ fn malformed_fields_and_v1_arrays_are_never_silently_accepted() {
         set_field(first_position_mut(&mut raw), field, bad);
         assert!(decode(&raw).is_err(), "malformed {field} must fail");
     }
-    let mut missing_orders = value();
-    remove_field(&mut missing_orders, "orders");
+    let mut null_orders = value();
+    set_field(&mut null_orders, "orders", Value::Nil);
     assert!(
-        decode(&missing_orders).is_err(),
-        "missing orders field must fail to decode"
+        decode(&null_orders).is_err(),
+        "null orders field must fail to decode"
     );
     let view = decode_account_view(&fixture()).expect("fixture must decode");
     let positional = rmp_serde::to_vec(&view).expect("positional account must encode");
