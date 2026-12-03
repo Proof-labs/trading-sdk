@@ -12,9 +12,8 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use proof_sdk_rs::{
-    query_v2::{OraclePermission, OracleReason},
-    AccountAuth, Address, FundingRate, LocalSigner, Signer, Subscription, WsClient, WsConfig,
-    WsMessage,
+    AccountAuth, Address, FundingRate, LocalSigner, MarketFundingSnapshot, OraclePrice, Signer,
+    Subscription, WsClient, WsConfig, WsMessage,
 };
 use serde_json::Value;
 use tokio::net::TcpListener;
@@ -491,30 +490,35 @@ async fn market_channel_drops_events_at_or_below_snapshot_height() {
                 "snapshot": "initial",
                 "market": 1,
                 "height": 100,
-                "permission": "satisfied",
-                "priceMicro": 98_500_000_000_u64,
-                "providerTimeMs": 1_767_225_599_900_u64,
-                "reason": "fresh",
-                "fundingRateBps": -3,
-                "fundingRate": -31_250,
-                "cumulativeFunding": -1_000,
+                "oraclePrice": {
+                    "status": "ok",
+                    "price": 98_500_000_000_u64,
+                    "publishTimeMs": 1_767_225_599_900_u64,
+                    "reason": null,
+                },
+                "funding": {
+                    "fundingRateBps": -3,
+                    "fundingRate": -31_250,
+                    "cumulativeFunding": -1_000,
+                },
             })
             .to_string(),
             // Already included in snapshot: must be dropped.
             serde_json::json!({
                 "channel": "market",
-                "type": "oraclePriceCertified",
+                "type": "oraclePrice",
                 "market": 1,
                 "height": 100,
-                "priceMicro": 98_500_000_000_u64,
-                "providerTimeMs": 1_767_225_599_900_u64,
-                "validSources": 3,
+                "status": "ok",
+                "price": 98_500_000_000_u64,
+                "publishTimeMs": 1_767_225_599_900_u64,
+                "reason": null,
                 "payload": {},
             })
             .to_string(),
             serde_json::json!({
                 "channel": "market",
-                "type": "fundingApplied",
+                "type": "funding",
                 "market": 1,
                 "height": 99,
                 "fundingRateBps": -2,
@@ -525,30 +529,32 @@ async fn market_channel_drops_events_at_or_below_snapshot_height() {
             // Live events above snapshot height: must be delivered.
             serde_json::json!({
                 "channel": "market",
-                "type": "oraclePriceCertified",
+                "type": "oraclePrice",
                 "market": 1,
                 "height": 101,
                 "blockTimeMs": 1_767_225_600_500_u64,
-                "priceMicro": 98_600_000_000_u64,
-                "providerTimeMs": 1_767_225_600_450_u64,
-                "validSources": 3,
+                "status": "ok",
+                "price": 98_600_000_000_u64,
+                "publishTimeMs": 1_767_225_600_450_u64,
+                "reason": null,
                 "payload": {},
             })
             .to_string(),
             serde_json::json!({
                 "channel": "market",
-                "type": "oraclePriceUncertified",
+                "type": "oraclePrice",
                 "market": 1,
                 "height": 102,
-                "status": "stale",
+                "status": "unavailable",
+                "price": null,
+                "publishTimeMs": null,
                 "reason": "expired_source",
-                "validSources": 0,
                 "payload": {},
             })
             .to_string(),
             serde_json::json!({
                 "channel": "market",
-                "type": "fundingApplied",
+                "type": "funding",
                 "market": 1,
                 "height": 102,
                 "fundingRateBps": -4,
@@ -577,28 +583,47 @@ async fn market_channel_drops_events_at_or_below_snapshot_height() {
     };
     assert_eq!(snap.market, 1);
     assert_eq!(snap.height, 100);
-    assert_eq!(snap.permission, OraclePermission::Satisfied);
-    assert_eq!(snap.reason, Some(OracleReason::Fresh));
-
-    let WsMessage::OraclePriceCertified(cert) = next(&mut rx).await else {
-        panic!("expected certified price at height 101")
-    };
-    assert_eq!((cert.height, cert.price_micro), (101, 98_600_000_000));
-
-    let WsMessage::OraclePriceUncertified(uncert) = next(&mut rx).await else {
-        panic!("expected uncertified event at height 102")
-    };
     assert_eq!(
-        (
-            uncert.height,
-            uncert.status.as_str(),
-            uncert.reason.as_str()
-        ),
-        (102, "stale", "expired_source")
+        snap.oracle_price,
+        Some(OraclePrice::Ok {
+            price: 98_500_000_000,
+            publish_time_ms: Some(1_767_225_599_900),
+        })
+    );
+    assert_eq!(
+        snap.funding,
+        Some(MarketFundingSnapshot {
+            funding_rate_bps: Some(-3),
+            funding_rate: Some(FundingRate(-31_250)),
+            cumulative_funding: Some(-1_000),
+        })
     );
 
-    let WsMessage::FundingApplied(funding) = next(&mut rx).await else {
-        panic!("expected fundingApplied at height 102")
+    let WsMessage::OraclePrice(ok) = next(&mut rx).await else {
+        panic!("expected ok oracle price at height 101")
+    };
+    assert_eq!(ok.height, 101);
+    assert_eq!(
+        ok.oracle_price,
+        OraclePrice::Ok {
+            price: 98_600_000_000,
+            publish_time_ms: Some(1_767_225_600_450),
+        }
+    );
+
+    let WsMessage::OraclePrice(unavail) = next(&mut rx).await else {
+        panic!("expected unavailable oracle price at height 102")
+    };
+    assert_eq!(unavail.height, 102);
+    assert_eq!(
+        unavail.oracle_price,
+        OraclePrice::Unavailable {
+            reason: Some("expired_source".into()),
+        }
+    );
+
+    let WsMessage::MarketFunding(funding) = next(&mut rx).await else {
+        panic!("expected funding at height 102")
     };
     assert_eq!(
         (
