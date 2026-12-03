@@ -122,6 +122,91 @@ describe("exchangeHttpPriorityForAction", () => {
 });
 
 describe("ExchangeClient httpTransport", () => {
+  it("bounds legacy reads while waiting for headers and body", async () => {
+    const cancel = vi.fn();
+    const client = new ExchangeClient({
+      readOptions: { timeoutMs: 25 },
+      httpTransport: (url) =>
+        url.endsWith("/markets")
+          ? new Promise<Response>(() => {})
+          : Promise.resolve(new Response(new ReadableStream({ cancel }))),
+    });
+    await expect(client.queryMarkets()).rejects.toMatchObject({
+      kind: "deadline",
+    });
+    await expect(client.queryOrderbook(7)).rejects.toMatchObject({
+      kind: "deadline",
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("passes configured read cancellation through owner-scoped POSTs", async () => {
+    const controller = new AbortController();
+    const transport = vi.fn(() => new Promise<Response>(() => {}));
+    const client = new ExchangeClient({
+      readOptions: { signal: controller.signal },
+      httpTransport: transport,
+    });
+    const query = client.queryOpenOrders(ownerHex);
+    const reason = new Error("owner read cancelled");
+    controller.abort(reason);
+    await expect(query).rejects.toBe(reason);
+    expect(transport).toHaveBeenCalledWith(
+      expect.stringMatching(/\/info$/),
+      expect.objectContaining({
+        method: "POST",
+        signal: expect.any(AbortSignal),
+      }),
+      expect.objectContaining({ purpose: "account" }),
+    );
+  });
+
+  it("passes caller cancellation to the transport and preserves its reason", async () => {
+    const controller = new AbortController();
+    const reason = new Error("cancelled by caller");
+    const httpTransport = vi.fn(() => new Promise<Response>(() => {}));
+    const client = new ExchangeClient({ httpTransport });
+    const query = client.queryMarkets({ signal: controller.signal });
+    controller.abort(reason);
+    await expect(query).rejects.toBe(reason);
+    expect(httpTransport).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.any(Object),
+    );
+  });
+
+  it("distinguishes non-JSON HTTP failures from malformed successful reads", async () => {
+    const { transport } = recording(
+      (url) =>
+        new Response("not JSON", {
+          status: url.endsWith("/markets") ? 502 : 200,
+        }),
+    );
+    const client = new ExchangeClient({ httpTransport: transport });
+    await expect(client.queryMarkets()).rejects.toMatchObject({
+      name: "GatewayHttpError",
+      status: 502,
+    });
+    await expect(client.queryOrderbook(7)).rejects.toMatchObject({
+      name: "GatewayReadError",
+      kind: "malformed",
+      field: "json",
+    });
+  });
+
+  it("wraps a rejected transport with its cause", async () => {
+    const cause = new TypeError("failed to fetch");
+    const client = new ExchangeClient({
+      httpTransport: () => Promise.reject(cause),
+    });
+    await expect(client.queryMarkets()).rejects.toMatchObject({
+      name: "GatewayReadError",
+      kind: "transport",
+      cause,
+    });
+  });
+
   it("sends public reads through the transport as critical queries", async () => {
     const global = forbidGlobalFetch();
     const { calls, transport } = recording((url) =>

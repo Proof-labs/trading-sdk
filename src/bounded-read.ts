@@ -10,7 +10,11 @@ import {
   type Hash32Hex,
 } from "./read-values.js";
 import { chainIdFromString } from "./crypto.js";
-import { readContext, type ExchangeHttpTransport } from "./http-transport.js";
+import {
+  readContext,
+  type ExchangeHttpRequestContext,
+  type ExchangeHttpTransport,
+} from "./http-transport.js";
 
 /** Deadline covers queueing, headers and the entire bounded response body. */
 export interface BoundedReadOptions {
@@ -160,9 +164,13 @@ export function verifyWitness(
     bindingFault();
 }
 
-export function parseBoundedJson(text: string): unknown {
+export function parseBoundedJson(text: string, allowArray = false): unknown {
   const parsed: unknown = JSON.parse(text);
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    (!allowArray && Array.isArray(parsed))
+  )
     throw new GatewayReadError("malformed", "envelope");
   // The shared parser checks top-level duplicates. Nested trade rows and
   // witnesses must not acquire a second interpretation through repeated keys.
@@ -208,6 +216,10 @@ export interface BoundedReadRequest {
   /** Success-body byte cap; defaults to `MAX_READ_BYTES` (1 MiB). A larger
    * cap raises the chunk limit in proportion. Error bodies keep 1 MiB. */
   maxBytes?: number;
+  /** A structured, read-only POST /info request, with its account lane. */
+  info?: { body: string; context: ExchangeHttpRequestContext };
+  /** Some legacy history reads return a bare array instead of an envelope. */
+  allowArray?: boolean;
 }
 function concat(chunks: Uint8Array[], size: number): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(size);
@@ -236,7 +248,19 @@ function httpError(
     // Response constructor refuses; the real status stays on the error.
     copy = new Response(body, { headers: response.headers });
   }
-  return new GatewayHttpError(response.status, copy);
+  let detail: string | undefined;
+  let errorCode: string | undefined;
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Record<
+      string,
+      unknown
+    > | null;
+    if (typeof parsed?.error === "string") detail = parsed.error;
+    if (typeof parsed?.errorCode === "string") errorCode = parsed.errorCode;
+  } catch {
+    // Proxies may return text or a partial body; the HTTP status still stands.
+  }
+  return new GatewayHttpError(response.status, copy, errorCode, detail);
 }
 /** Internal one-shot SDK read. No retry, alternate endpoint or cached fallback. */
 export async function boundedGatewayJson(
@@ -291,12 +315,18 @@ export async function boundedGatewayJson(
     const pending = transport(
       url,
       {
-        method: "GET",
+        ...(request.info
+          ? {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: request.info.body,
+            }
+          : { method: "GET" }),
         cache: "no-store",
         redirect: "error",
         signal: controller.signal,
       },
-      readContext(url, request.purpose ?? "query"),
+      request.info?.context ?? readContext(url, request.purpose ?? "query"),
     );
     // A custom transport may ignore abort. Do not leak a response arriving late.
     void pending.then(
@@ -399,6 +429,7 @@ export async function boundedGatewayJson(
     try {
       parsed = parseBoundedJson(
         new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+        request.allowArray,
       );
     } catch (error) {
       if (error instanceof GatewayReadError) throw error;
@@ -410,7 +441,23 @@ export async function boundedGatewayJson(
       );
     }
     checkDeadline();
+    if (request.info && (parsed as Record<string, unknown>).error) {
+      throw httpError(response, bytes);
+    }
     return parsed;
+  } catch (error) {
+    if (options.signal?.aborted) throw options.signal.reason;
+    if (error instanceof GatewayReadError || error instanceof GatewayHttpError)
+      throw error;
+    if (controller.signal.aborted) throw controller.signal.reason;
+    if (error instanceof DOMException && error.name === "AbortError")
+      throw error;
+    throw new GatewayReadError(
+      "transport",
+      "response",
+      "Gateway read interrupted",
+      { cause: error },
+    );
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", abort);
