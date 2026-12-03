@@ -12,8 +12,9 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use proof_sdk_rs::{
-    AccountAuth, Address, FundingRate, LocalSigner, OraclePermission, ReadState, Signer,
-    Subscription, VerdictReason, WsClient, WsConfig, WsMessage,
+    query_v2::{OraclePermission, OracleReason},
+    AccountAuth, Address, FundingRate, LocalSigner, Signer, Subscription, WsClient, WsConfig,
+    WsMessage,
 };
 use serde_json::Value;
 use tokio::net::TcpListener;
@@ -474,7 +475,7 @@ async fn a_slow_consumer_keeps_a_busy_socket() {
 }
 
 #[tokio::test]
-async fn oracle_channel_drops_events_at_or_below_snapshot_height() {
+async fn market_channel_drops_events_at_or_below_snapshot_height() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/ws", listener.local_addr().unwrap());
 
@@ -483,19 +484,17 @@ async fn oracle_channel_drops_events_at_or_below_snapshot_height() {
         let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
         let sub = read_json(&mut ws).await;
         for frame in [
-            serde_json::json!({"type":"subscribed","id":sub["id"],"channel":"oracle"}).to_string(),
+            serde_json::json!({"type":"subscribed","id":sub["id"],"channel":"market"}).to_string(),
             serde_json::json!({
-                "channel": "oracle",
+                "channel": "market",
                 "type": "snapshot",
                 "snapshot": "initial",
                 "market": 1,
                 "height": 100,
-                "blockTimeMs": 1_767_225_600_000_u64,
-                "state": "Committed",
-                "permission": "Satisfied",
+                "permission": "satisfied",
                 "priceMicro": 98_500_000_000_u64,
                 "providerTimeMs": 1_767_225_599_900_u64,
-                "reason": "Fresh",
+                "reason": "fresh",
                 "fundingRateBps": -3,
                 "fundingRate": -31_250,
                 "cumulativeFunding": -1_000,
@@ -503,18 +502,18 @@ async fn oracle_channel_drops_events_at_or_below_snapshot_height() {
             .to_string(),
             // Already included in snapshot: must be dropped.
             serde_json::json!({
-                "channel": "oracle",
+                "channel": "market",
                 "type": "oraclePriceCertified",
                 "market": 1,
                 "height": 100,
                 "priceMicro": 98_500_000_000_u64,
                 "providerTimeMs": 1_767_225_599_900_u64,
-                "validSources": "3",
+                "validSources": 3,
                 "payload": {},
             })
             .to_string(),
             serde_json::json!({
-                "channel": "oracle",
+                "channel": "market",
                 "type": "fundingApplied",
                 "market": 1,
                 "height": 99,
@@ -525,30 +524,30 @@ async fn oracle_channel_drops_events_at_or_below_snapshot_height() {
             .to_string(),
             // Live events above snapshot height: must be delivered.
             serde_json::json!({
-                "channel": "oracle",
+                "channel": "market",
                 "type": "oraclePriceCertified",
                 "market": 1,
                 "height": 101,
                 "blockTimeMs": 1_767_225_600_500_u64,
                 "priceMicro": 98_600_000_000_u64,
                 "providerTimeMs": 1_767_225_600_450_u64,
-                "validSources": "3",
+                "validSources": 3,
                 "payload": {},
             })
             .to_string(),
             serde_json::json!({
-                "channel": "oracle",
+                "channel": "market",
                 "type": "oraclePriceUncertified",
                 "market": 1,
                 "height": 102,
                 "status": "stale",
                 "reason": "expired_source",
-                "validSources": "0",
+                "validSources": 0,
                 "payload": {},
             })
             .to_string(),
             serde_json::json!({
-                "channel": "oracle",
+                "channel": "market",
                 "type": "fundingApplied",
                 "market": 1,
                 "height": 102,
@@ -571,16 +570,15 @@ async fn oracle_channel_drops_events_at_or_below_snapshot_height() {
     });
 
     let (client, mut rx) = WsClient::connect(WsConfig::new(url)).await.unwrap();
-    client.subscribe(Subscription::Oracle(1)).unwrap();
+    client.subscribe(Subscription::Market(1)).unwrap();
 
-    let WsMessage::OracleSnapshot(snap) = next(&mut rx).await else {
-        panic!("expected oracle snapshot")
+    let WsMessage::MarketSnapshot(snap) = next(&mut rx).await else {
+        panic!("expected market snapshot")
     };
     assert_eq!(snap.market, 1);
     assert_eq!(snap.height, 100);
-    assert_eq!(snap.state, ReadState::Committed);
     assert_eq!(snap.permission, OraclePermission::Satisfied);
-    assert_eq!(snap.reason, Some(VerdictReason::Fresh));
+    assert_eq!(snap.reason, Some(OracleReason::Fresh));
 
     let WsMessage::OraclePriceCertified(cert) = next(&mut rx).await else {
         panic!("expected certified price at height 101")
@@ -617,7 +615,7 @@ async fn oracle_channel_drops_events_at_or_below_snapshot_height() {
     assert_eq!(sub["method"], "subscribe");
     assert_eq!(
         sub["params"],
-        serde_json::json!({"channel": "oracle", "market": 1})
+        serde_json::json!({"channel": "market", "market": 1})
     );
 }
 

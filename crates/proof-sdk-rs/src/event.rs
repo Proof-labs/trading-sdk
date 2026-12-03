@@ -33,6 +33,9 @@ pub enum Event {
     /// `orders_cancelled`: resting orders that left one owner's book for one
     /// reason, and for a cancel action, each entry it refused.
     OrdersCancelled(OrdersCancelled),
+    /// `orders_amended`: what each entry of one `AmendOrders` did: amended in
+    /// place or refused.
+    OrdersAmended(OrdersAmended),
     /// `order_placed`: no longer emitted (see [`Event::OrdersPlaced`]); read
     /// for stored history.
     OrderPlaced(OrderPlaced),
@@ -200,6 +203,37 @@ pub enum OrderCancellation {
     /// A requested cancel that removed nothing. Read from the code alone.
     Refused {
         target: CancelTarget,
+        error: EngineError,
+    },
+}
+
+/// `orders_amended`: one per `AmendOrders`, every entry in the order sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrdersAmended {
+    pub owner: Address,
+    pub orders: Vec<OrderAmendment>,
+}
+
+/// One entry of an [`OrdersAmended`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderAmendment {
+    /// The resting order was amended in place.
+    Amended {
+        order_id: OrderId,
+        market: MarketId,
+        side: Side,
+        old_price: u64,
+        new_price: u64,
+        old_quantity: u64,
+        new_quantity: u64,
+        remaining_quantity: u64,
+        filled_quantity: u64,
+        queue_priority_reset: bool,
+        client_order_id: Option<u64>,
+    },
+    /// A requested amend that modified nothing. Read from the code alone.
+    Refused {
+        order_id: OrderId,
         error: EngineError,
     },
 }
@@ -657,6 +691,7 @@ fn typed(event_type: &str, a: &Attrs<'_>) -> Option<Option<Event>> {
         "trade_executed" => fill(a).map(Event::Fill),
         "orders_placed" => orders_placed(a).map(Event::OrdersPlaced),
         "orders_cancelled" => orders_cancelled(a).map(Event::OrdersCancelled),
+        "orders_amended" => orders_amended(a).map(Event::OrdersAmended),
         "order_placed" => order_placed(a).map(Event::OrderPlaced),
         "order_cancelled" => order_cancelled(a).map(Event::OrderCancelled),
         "order_amended" => order_amended(a).map(Event::OrderAmended),
@@ -755,6 +790,36 @@ fn cancellation(a: &Attrs<'_>) -> Option<OrderCancellation> {
                 Some(_) => CancelTarget::OrderId(a.u64("order_id")?),
                 None => CancelTarget::ClientOrderId(a.u64("client_order_id")?),
             },
+            error: EngineError::new(a.parse("code")?, None),
+        }),
+        _ => None,
+    }
+}
+
+fn orders_amended(a: &Attrs<'_>) -> Option<OrdersAmended> {
+    Some(OrdersAmended {
+        owner: a.address("owner")?,
+        orders: a.list("orders", amendment)?,
+    })
+}
+
+fn amendment(a: &Attrs<'_>) -> Option<OrderAmendment> {
+    match a.str("outcome")? {
+        "amended" => Some(OrderAmendment::Amended {
+            order_id: a.u64("order_id")?,
+            market: a.market("market")?,
+            side: a.side("side")?,
+            old_price: a.u64("old_price")?,
+            new_price: a.u64("new_price")?,
+            old_quantity: a.u64("old_quantity")?,
+            new_quantity: a.u64("new_quantity")?,
+            remaining_quantity: a.u64("remaining_quantity")?,
+            filled_quantity: a.u64("filled_quantity")?,
+            queue_priority_reset: a.parse("queue_priority_reset")?,
+            client_order_id: a.client_order_id("client_order_id")?,
+        }),
+        "refused" => Some(OrderAmendment::Refused {
+            order_id: a.u64("order_id")?,
             error: EngineError::new(a.parse("code")?, None),
         }),
         _ => None,
@@ -1315,5 +1380,89 @@ mod tests {
         // An optional attribute may be absent, but one that is there must parse.
         let fill = json!({"fill_id": "1", "market": "1", "price": "10", "quantity": "1", "maker_owner": MAKER, "taker_owner": TAKER, "maker_side": "buy", "maker_order_id": "2", "taker_order_id": "3", "taker_fee": "1.5"});
         assert!(is_malformed(&kind_of("trade_executed", &fill)));
+    }
+
+    #[test]
+    fn orders_amended_decodes_amended_and_refused_entries() {
+        let orders = serde_json::json!([
+            {
+                "outcome": "amended",
+                "order_id": "10",
+                "market": "1",
+                "side": "buy",
+                "old_price": "90",
+                "new_price": "92",
+                "old_quantity": "10",
+                "new_quantity": "10",
+                "remaining_quantity": "8",
+                "filled_quantity": "2",
+                "queue_priority_reset": "true",
+                "client_order_id": "101"
+            },
+            {
+                "outcome": "amended",
+                "order_id": "11",
+                "market": "2",
+                "side": "sell",
+                "old_price": "60",
+                "new_price": "60",
+                "old_quantity": "8",
+                "new_quantity": "5",
+                "remaining_quantity": "5",
+                "filled_quantity": "0",
+                "queue_priority_reset": "false",
+                "client_order_id": ""
+            },
+            {
+                "outcome": "refused",
+                "order_id": "99",
+                "code": "34"
+            }
+        ])
+        .to_string();
+        let ev = kind_of("orders_amended", &json!({"owner": MAKER, "orders": orders}));
+        let Event::OrdersAmended(amended) = ev else {
+            panic!("expected OrdersAmended, got {ev:?}");
+        };
+        assert_eq!(amended.owner, MAKER.parse().unwrap());
+        assert_eq!(
+            amended.orders,
+            vec![
+                OrderAmendment::Amended {
+                    order_id: 10,
+                    market: 1,
+                    side: Side::Buy,
+                    old_price: 90,
+                    new_price: 92,
+                    old_quantity: 10,
+                    new_quantity: 10,
+                    remaining_quantity: 8,
+                    filled_quantity: 2,
+                    queue_priority_reset: true,
+                    client_order_id: Some(101),
+                },
+                OrderAmendment::Amended {
+                    order_id: 11,
+                    market: 2,
+                    side: Side::Sell,
+                    old_price: 60,
+                    new_price: 60,
+                    old_quantity: 8,
+                    new_quantity: 5,
+                    remaining_quantity: 5,
+                    filled_quantity: 0,
+                    queue_priority_reset: false,
+                    client_order_id: None,
+                },
+                OrderAmendment::Refused {
+                    order_id: 99,
+                    error: EngineError::new(34, None),
+                },
+            ]
+        );
+        assert!(is_malformed(&kind_of(
+            "orders_amended",
+            &json!({"owner": MAKER, "orders": r#"[{"outcome":"bogus"}]"#})
+        )));
     }
 }

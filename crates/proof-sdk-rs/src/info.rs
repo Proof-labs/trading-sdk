@@ -5,6 +5,9 @@ use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use proof_trading_sdk::gateway::{GatewayClient, GatewayOptions, OraclePermissions, TxHash};
+use proof_trading_sdk::market_snapshot::{
+    decode_snapshot_view, ChainBinding, MarketsSnapshotView, SnapshotError,
+};
 use proof_trading_sdk::query::{AccountInfo, AccountStateInfo, AccountView};
 use proof_trading_sdk::reads::{self, Shape};
 use proof_trading_sdk::types::{EventId, EventInfo, MarketConfig, MarketId, Order, Position, Side};
@@ -324,7 +327,7 @@ impl InfoClient {
     }
 
     /// `GET /v1/markets`: every market's config (tick, lot, margin, kind,
-    /// ticker).
+    /// ticker, `impact_notional`).
     ///
     /// # Errors
     ///
@@ -333,6 +336,32 @@ impl InfoClient {
     pub async fn markets(&self) -> Result<Vec<MarketConfig>> {
         let bytes = self.get_data("/v1/markets").await?;
         decode(&bytes, &Shape::List(&reads::MARKET_CONFIG), "markets")
+    }
+
+    /// `GET /v2/markets-snapshot`: one committed snapshot of every market
+    /// (including `status`, `settings_sequence`, and conditional
+    /// `impact_notional`), every event, and every market's open interest, bound
+    /// to `network` (e.g. [`DEVNET_CHAIN_ID`]).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidInput`] if `network` is empty; otherwise a read or
+    /// validation failure: [`Error::Transport`], [`Error::Http`],
+    /// [`Error::Decode`] (including chain mismatch or malformed map) or
+    /// [`Error::ResponseTooLarge`].
+    pub async fn markets_snapshot(&self, network: &str) -> Result<MarketsSnapshotView> {
+        if network.trim().is_empty() {
+            return Err(Error::InvalidInput("network must not be empty".into()));
+        }
+        let binding = ChainBinding::of_network(network)
+            .ok_or_else(|| Error::InvalidInput(format!("invalid network {network:?}")))?;
+        let url = self.url("/v2/markets-snapshot")?;
+        let resp = self.gateway.http().get(url).send().await?;
+        let body = self.read_body(resp).await?;
+        decode_snapshot_view(&body, binding).map_err(|err| match err {
+            SnapshotError::TooLarge => Error::ResponseTooLarge,
+            other => Error::Decode(format!("markets snapshot: {other}")),
+        })
     }
 
     /// `GET /v1/events`: every event, with its binary book and attached
@@ -614,7 +643,7 @@ impl InfoClient {
         Ok(url)
     }
 
-    async fn json<T: DeserializeOwned>(&self, mut resp: reqwest::Response) -> Result<T> {
+    async fn read_body(&self, mut resp: reqwest::Response) -> Result<Vec<u8>> {
         let status = resp.status();
         if resp
             .content_length()
@@ -641,6 +670,11 @@ impl InfoClient {
                 body: text.chars().take(256).collect(),
             });
         }
+        Ok(body)
+    }
+
+    async fn json<T: DeserializeOwned>(&self, resp: reqwest::Response) -> Result<T> {
+        let body = self.read_body(resp).await?;
         serde_json::from_slice(&body).map_err(|e| Error::Decode(e.to_string()))
     }
 }
