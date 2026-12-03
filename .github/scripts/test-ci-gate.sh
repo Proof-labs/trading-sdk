@@ -133,3 +133,19 @@ done
   { echo "expected 80 rejected cases, ran $rejected" >&2; exit 1; }
 
 echo "CI gate truth table passed: $accepted accepted and $rejected rejected cases."
+
+# Preview numbering is independent of the patch/minor/major release decision.
+manifest_version="$(node -p 'require(process.argv[1]).version' "$script_dir/../../package.json")"
+IFS=. read -r major minor patch <<< "$manifest_version"
+for preview_base in "$major.$minor.$((patch + 1))" "$major.$((minor + 1)).0" "$((major + 1)).0.0"; do
+  actual="$(BASE_VERSION="$preview_base" RUN_NUMBER=42 node "$script_dir/npm-next-version.mjs")"
+  [[ "$actual" == "$preview_base-next.42" ]] ||
+    { echo "unexpected preview version: $actual" >&2; exit 1; }
+done
+for invalid_base in "$manifest_version" "$manifest_version-next.1" ""; do
+  if BASE_VERSION="$invalid_base" RUN_NUMBER=42 node "$script_dir/npm-next-version.mjs" >/dev/null 2>&1; then
+    echo "accepted invalid preview base '$invalid_base'" >&2
+    exit 1
+  fi
+done
+echo "npm preview version contract passed."

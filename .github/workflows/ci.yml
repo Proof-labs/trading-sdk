@@ -18,7 +18,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Manual reruns must not cancel CI for a newer push to the same branch.
+  group: ci-${{ github.run_attempt == '1' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -27,7 +28,7 @@ jobs:
     name: detect changes
     runs-on: ubuntu-latest
     outputs:
-      ts: ${{ steps.filter.outputs.ts }}
+      ts: ${{ (steps.filter.outputs.ts == 'false' && vars.NPM_NEXT_VERSION_BASE != '' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'true') || steps.filter.outputs.ts }}
       rust: ${{ steps.filter.outputs.rust }}
       python: ${{ steps.filter.outputs.python }}
       format: ${{ steps.filter.outputs.format }}
@@ -62,6 +63,7 @@ jobs:
             ts:
               - 'src/**'
               - 'scripts/**'
+              - 'eslint.config.js'
               - 'conformance/**'
               - 'package.json'
               - 'package-lock.json'
@@ -189,6 +191,16 @@ jobs:
       # src/wasm (post-cutover) and self-skips until then; RPC_URL-gated
       # scenario/e2e suites self-skip.
       - run: npm test
+      - name: Set npm preview version before packing
+        id: preview-version
+        if: vars.NPM_NEXT_VERSION_BASE != '' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        continue-on-error: true
+        env:
+          BASE_VERSION: ${{ vars.NPM_NEXT_VERSION_BASE }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          version="$(node .github/scripts/npm-next-version.mjs)"
+          npm version "$version" --no-git-tag-version --ignore-scripts
       # Prove the registry artifact, not the source checkout: pack the SDK,
       # install it into a clean Vite consumer, require one emitted WASM asset,
       # then exercise the canonical codec path in a real browser.
@@ -200,6 +212,16 @@ jobs:
         run: npm run smoke:browser:prepare
       - name: Exercise the packaged WASM codec in Chromium
         run: npm run smoke:browser
+      - name: Save the tarball tested in Chromium
+        if: steps.preview-version.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-next
+          path: .browser-smoke/proof-sdk.tgz
+          if-no-files-found: error
+          include-hidden-files: true # only the explicitly named tarball
+          overwrite: true
 
   rust:
     name: Rust tests + conformance
@@ -318,65 +340,80 @@ jobs:
           FORMAT_RESULT: ${{ needs.format.result }}
         run: .github/scripts/verify-ci-gate.sh
 
-  # npm `next` channel (#518): every push to `dev` that passes the gate above is
-  # published as `<next patch>-next.<run>` (for example 15.0.1-next.42) under the
-  # `next` dist-tag, so a consumer can pin an unreleased SDK and go green before
-  # the release. Releases stay in publish.yml (`npm-v*` tag, staged, 2FA); `next`
-  # never becomes `latest`, so `npm install` and `^15` never resolve to it.
-  #
-  # It lives here, not in its own `workflow_run` workflow, because `workflow_run`
-  # fires only for a workflow file on the default branch (`main`), which trails
-  # `dev` until a release promotion. npm trusts this file only in the `npm-next`
-  # environment, which admits the `dev` branch alone; pull-request runs never
-  # reach it. The version is set for the build only and never committed.
+  # Publish the exact browser-tested tarball. This job runs only for the current
+  # dev tip, once the preview channel has been configured. Stable release tags
+  # depend on CI succeeding even when this optional deployment fails.
   publish-next:
     name: npm publish next
     needs: ci-ok
     if: >-
       needs.ci-ok.result == 'success' &&
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/dev'
+      github.ref == 'refs/heads/dev' &&
+      vars.NPM_NEXT_VERSION_BASE != ''
     runs-on: ubuntu-latest
     environment: npm-next
+    continue-on-error: true
+    concurrency:
+      group: npm-next
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write # the OIDC token npm trusts, and provenance
     # Pinned to commits: this job can publish to npm, so a moved tag must not change what runs.
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check whether this is still the dev tip
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq '.object.sha')"
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping preview for superseded commit $GITHUB_SHA"
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: steps.tip.outputs.current == 'true'
         with:
-          persist-credentials: false
+          name: npm-next
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.tip.outputs.current == 'true'
         with:
           node-version: "22"
           check-latest: true
           registry-url: "https://registry.npmjs.org"
-          cache: npm
-      # Same npm and WASM toolchain as publish.yml's npm job.
       - name: Upgrade npm
-        run: npm install -g npm@12
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          targets: wasm32-unknown-unknown
-      - name: Resolve wasm-bindgen version from the crate graph
-        id: wb
-        run: |
-          cargo generate-lockfile
-          version="$(cargo metadata --format-version 1 | jq -r 'first(.packages[] | select(.name=="wasm-bindgen")).version')"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
-        with:
-          tool: wasm-bindgen-cli@${{ steps.wb.outputs.version }}
-      - run: npm ci --ignore-scripts
-      - name: Set the next version
+        if: steps.tip.outputs.current == 'true'
+        run: npm install --global --ignore-scripts npm@12.2.3
+      - name: Validate and publish the tested tarball
+        if: steps.tip.outputs.current == 'true'
         env:
-          RUN: ${{ github.run_number }}
+          RUN_NUMBER: ${{ github.run_number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          released="$(node -p "require('./package.json').version")"
-          IFS=. read -r major minor patch <<< "$released"
-          version="$major.$minor.$((patch + 1))-next.$RUN"
-          npm version "$version" --no-git-tag-version --ignore-scripts
-          echo "\`@proof-labs/trading-sdk@$version\` from \`$GITHUB_SHA\` (released: $released)" >> "$GITHUB_STEP_SUMMARY"
-      - run: npm run build
-      - name: Publish on the next dist-tag
-        run: npm publish --provenance --access public --tag next
+          manifest="$(tar -xOzf proof-sdk.tgz package/package.json)"
+          name="$(jq -er '.name' <<< "$manifest")"
+          version="$(jq -er '.version' <<< "$manifest")"
+          if [[ "$name" != '@proof-labs/trading-sdk' ||
+                ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-next\."$RUN_NUMBER"$ ]] ||
+             ! jq -e '(.publishConfig // {}) | del(.access) == {}' <<< "$manifest" >/dev/null; then
+            echo "::error::Unexpected package identity or publish configuration in the tested archive"
+            exit 1
+          fi
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq '.object.sha')"
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "Skipping preview for superseded commit $GITHUB_SHA"
+            exit 0
+          fi
+          if ! npm publish ./proof-sdk.tgz --ignore-scripts --provenance --access public --tag next; then
+            # A retry can find a version already published. Accept it only if
+            # the registry has the exact same bytes and the tag points to it.
+            integrity="sha512-$(openssl dgst -sha512 -binary proof-sdk.tgz | openssl base64 -A)"
+            published="$(npm view "$name@$version" dist.integrity --prefer-online)"
+            tagged="$(npm view "$name@next" version --prefer-online)"
+            if [[ "$integrity" != "$published" || "$version" != "$tagged" ]]; then
+              exit 1
+            fi
+          fi
+          echo "\`$name@$version\` from \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"

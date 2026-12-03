@@ -9,6 +9,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **npm `next` channel:** once enabled, CI publishes browser-tested previews
+  from `dev` as `<preview-base>-next.<run>` under the `next` dist-tag. Consumers
+  can pin the exact version. Superseded runs can be skipped.
 - **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
   `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
   `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is
@@ -193,9 +196,6 @@ stores them. The Rust and Python entries above stay under [Unreleased].
 
 ### Added
 
-- **npm `next` channel:** every green commit on `dev` is published as
-  `<next patch>-next.<run>` under the `next` dist-tag, so a consumer can pin an
-  unreleased SDK before a release. `latest` is unchanged.
 - **All SDKs, bridge operators (needs proof-wire 14):** sign the five
   bridge-operator messages with the operator's registry key. The core builds
   every preimage from the wire contract, so Rust, TypeScript and Python sign

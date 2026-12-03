@@ -11,9 +11,6 @@ name: publish
 #   wasm-v2.1.0     -> crates.io proof-trading-sdk-wasm
 #   py-v3.0.0       -> PyPI proof-trading-sdk (the maturin wheel + sdist)
 #
-# Unreleased builds of `dev` go to the npm `next` dist-tag from ci.yml's
-# `publish-next` job, not from here.
-#
 # The PyO3 binding is not published to crates.io — it ships only inside the
 # PyPI wheel (py-v*), so it has no tag of its own.
 #
@@ -30,11 +27,14 @@ name: publish
 # 72 hours — so the tag alone is not accepted as proof the code works.
 #
 # npm needs no secret: it trusts this workflow directly (trusted publishing,
-# OpenID Connect). The package's npm settings accept only publish.yml in
+# OpenID Connect). The stable npm publisher trusts publish.yml in
 # Proof-labs/trading-sdk running in the `npm-publish` environment, which only
 # `npm-v*` tags can enter, and only for `npm stage publish`. A staged version
 # is not public: a maintainer approves it on npm with their own 2FA, so neither
 # this workflow nor anyone who can push a tag can publish on their own.
+# The optional dev preview uses separate trust for ci.yml in `npm-next`.
+# Enabling direct publish on the stable package requires maintainer approval:
+# npm does not scope that permission to prerelease versions or the `next` tag.
 #
 # Required repository secrets (none of these exist yet — see #80):
 #   CARGO_REGISTRY_TOKEN  crates.io API token
