@@ -18,7 +18,7 @@ use url::Url;
 
 use crate::address::Address;
 use crate::error::{Error, Result};
-use crate::exchange::Receipt;
+use crate::exchange::{read_order_lists, Receipt};
 
 /// Devnet gateway.
 pub const DEVNET_GATEWAY_URL: &str = "https://api.dev.proof.trade";
@@ -544,12 +544,15 @@ impl InfoClient {
     ///
     /// A read failure: [`Error::Transport`], [`Error::Http`], [`Error::Decode`],
     /// [`Error::ResponseTooLarge`] or [`Error::Gateway`] (for a hash mismatch).
+    /// [`Error::OrderResultUnreadable`] if it executed with code 0 but an order
+    /// event did not parse, as from [`crate::ExchangeClient::wait_for_receipt`].
     pub async fn committed_receipt(&self, hash: TxHash) -> Result<Receipt> {
-        Ok(self
-            .gateway
-            .committed_receipt_with_limit(hash, self.max_read_bytes)
-            .await?
-            .into())
+        read_order_lists(
+            self.gateway
+                .committed_receipt_with_limit(hash, self.max_read_bytes)
+                .await?
+                .into(),
+        )
     }
 
     /// `GET /v1/deposit-address/0x{owner}`: the account's Solana USDC deposit
