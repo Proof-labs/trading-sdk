@@ -512,18 +512,23 @@ function validateListSize(orders: number): void {
 
 /** One limit or market order as its `PlaceOrders` wire entry. Every
  *  non-optional field is set: the entry has no serde defaults. */
-function orderEntryToWasm(entry: OrderEntry): Record<string, unknown> {
+function orderEntryToWasm(
+  order:
+    | { kind: "limit"; entry: LimitOrderEntry }
+    | { kind: "market"; entry: Omit<MarketOrderEntry, "kind"> },
+): Record<string, unknown> {
+  const { entry } = order;
   const kind =
-    entry.kind === "market"
-      ? { Market: { worst_price: entry.worstPrice ?? null } }
+    order.kind === "market"
+      ? { Market: { worst_price: order.entry.worstPrice ?? null } }
       : {
           Limit: {
-            price: entry.price,
+            price: order.entry.price,
             time_in_force: convertValue(
               "timeInForce",
-              entry.timeInForce ?? TimeInForce.Gtc,
+              order.entry.timeInForce ?? TimeInForce.Gtc,
             ),
-            post_only: entry.postOnly ?? false,
+            post_only: order.entry.postOnly ?? false,
           },
         };
   return {
@@ -540,6 +545,35 @@ function orderEntryToWasm(entry: OrderEntry): Record<string, unknown> {
   };
 }
 
+const sharedOrderFields = [
+  "market",
+  "side",
+  "quantity",
+  "clientOrderId",
+  "stopLoss",
+  "takeProfit",
+  "reduceOnly",
+];
+const marketOrderFields = [...sharedOrderFields, "worstPrice"];
+const limitOrderFields = [
+  ...sharedOrderFields,
+  "price",
+  "timeInForce",
+  "postOnly",
+];
+
+function checkOrderFields(
+  data: object,
+  fields: readonly string[],
+  path: string,
+): void {
+  for (const key of Reflect.ownKeys(data)) {
+    if (typeof key !== "string" || !fields.includes(key)) {
+      throw new TypeError(`Unsupported ${path} field: ${String(key)}`);
+    }
+  }
+}
+
 /** The order actions as the list action they encode as: a single order or
  *  cancel is a list of one. Null for every other action. */
 function listFieldsToWasm(
@@ -547,17 +581,51 @@ function listFieldsToWasm(
 ): Record<string, unknown> | null {
   switch (action.type) {
     case "PlaceOrder":
+      checkOrderFields(
+        action.data,
+        [...limitOrderFields, "owner"],
+        action.type,
+      );
+      validateOrderTriggers(action.data);
+      return {
+        owner: action.data.owner,
+        orders: [orderEntryToWasm({ kind: "limit", entry: action.data })],
+      };
     case "MarketOrder":
+      checkOrderFields(
+        action.data,
+        [...marketOrderFields, "owner"],
+        action.type,
+      );
+      validateOrderTriggers(action.data);
+      return {
+        owner: action.data.owner,
+        orders: [orderEntryToWasm({ kind: "market", entry: action.data })],
+      };
     case "PlaceOrders": {
-      const orders: OrderEntry[] =
-        action.type === "PlaceOrders"
-          ? action.data.orders
-          : action.type === "MarketOrder"
-            ? [{ ...action.data, kind: "market" }]
-            : [action.data];
+      checkOrderFields(action.data, ["owner", "orders"], action.type);
+      const { owner, orders } = action.data;
       validateListSize(orders.length);
-      orders.forEach(validateOrderTriggers);
-      return { owner: action.data.owner, orders: orders.map(orderEntryToWasm) };
+      return {
+        owner,
+        orders: orders.map((entry, index) => {
+          const path = `PlaceOrders.orders[${index}]`;
+          const { kind } = entry;
+          if (kind !== undefined && kind !== "limit" && kind !== "market") {
+            throw new TypeError(`Unsupported ${path} kind: ${String(kind)}`);
+          }
+          const market = kind === "market";
+          checkOrderFields(
+            entry,
+            [...(market ? marketOrderFields : limitOrderFields), "kind"],
+            path,
+          );
+          validateOrderTriggers(entry);
+          return kind === "market"
+            ? orderEntryToWasm({ kind, entry })
+            : orderEntryToWasm({ kind: "limit", entry });
+        }),
+      };
     }
     case "CancelOrder":
       return { owner: action.data.owner, order_ids: [action.data.orderId] };

@@ -40,6 +40,28 @@ afterEach(() => {
 });
 
 describe("external async signer", () => {
+  it("rejects unsupported order fields before signing or submitting", async () => {
+    const httpTransport = vi.fn();
+    const client = new ExchangeClient({
+      chainId: "exchange-devnet-1",
+      httpTransport,
+    });
+    const signRaw = vi.fn();
+    client.setExternalSigner({ publicKey, signRaw });
+    const data = {
+      owner: pubkeyToOwner(publicKey),
+      market: 3,
+      side: Side.Sell,
+      quantity: 1n,
+      maxSlippageBps: 50,
+    };
+    await expect(
+      client.submitTx({ type: "MarketOrder", data }),
+    ).rejects.toThrow("Unsupported MarketOrder field: maxSlippageBps");
+    expect(signRaw).not.toHaveBeenCalled();
+    expect(httpTransport).not.toHaveBeenCalled();
+  });
+
   it("matches loaded-key bytes for fixed chain/action/nonce and reserves concurrent nonces", async () => {
     vi.spyOn(Date, "now").mockReturnValue(1_754_000_000_000);
     const client = external();
