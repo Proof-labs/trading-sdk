@@ -40,6 +40,46 @@ afterEach(() => {
 });
 
 describe("external async signer", () => {
+  it("refuses order fields the client cannot snapshot faithfully", async () => {
+    const client = external();
+    const signRaw = vi.fn();
+    client.setExternalSigner({ publicKey, signRaw });
+    const market = { market: 3, side: Side.Sell, quantity: 1n };
+    const single = Object.defineProperty({ ...market }, "reduceOnly", {
+      value: true,
+    });
+    await expect(client.marketOrder(single)).rejects.toThrow(
+      "Cannot copy order field: reduceOnly",
+    );
+    await expect(
+      client.signTx({
+        type: "MarketOrder",
+        data: Object.defineProperty(
+          { ...market, owner: pubkeyToOwner(publicKey) },
+          "reduceOnly",
+          { value: true },
+        ),
+      }),
+    ).rejects.toThrow("Cannot copy order field: reduceOnly");
+    const reduceOnlyEntry = Object.defineProperty(
+      { ...market, kind: "market" as const },
+      "reduceOnly",
+      { value: true },
+    );
+    await expect(client.placeOrders([reduceOnlyEntry])).rejects.toThrow(
+      "Cannot copy order field: reduceOnly",
+    );
+    const entry = Object.defineProperty(
+      { ...market, kind: "market" as const },
+      "maxSlippageBps",
+      { value: 50 },
+    );
+    await expect(client.placeOrders([entry])).rejects.toThrow(
+      "Cannot copy order field: maxSlippageBps",
+    );
+    expect(signRaw).not.toHaveBeenCalled();
+  });
+
   it("rejects unsupported order fields before signing or submitting", async () => {
     const httpTransport = vi.fn();
     const client = new ExchangeClient({
