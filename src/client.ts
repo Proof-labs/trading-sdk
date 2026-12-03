@@ -91,6 +91,7 @@ import {
   bridgeRegistryFromWasm,
   pendingWithdrawalsFromWasm,
   pendingDepositsFromWasm,
+  mapOrderEntries,
   toWasmFields,
 } from "./codec-adapter.js";
 import {
@@ -3350,17 +3351,9 @@ function cloneSigningInput<T>(value: T, orderInput = false): T {
   }
   if (Array.isArray(value)) {
     if (orderInput) {
-      // Array.map can be overridden and skips holes; copy only dense inputs.
-      if (Reflect.ownKeys(value).length !== value.length + 1) {
-        throw new TypeError("Order inputs must use dense arrays");
-      }
-      return Array.from({ length: value.length }, (_, index) => {
-        const descriptor = Object.getOwnPropertyDescriptor(value, index);
-        if (!descriptor || !("value" in descriptor)) {
-          throw new TypeError(`Cannot copy order array entry: ${index}`);
-        }
-        return cloneSigningInput(descriptor.value, true);
-      }) as T;
+      return mapOrderEntries(value, (entry) =>
+        cloneSigningInput(entry, true),
+      ) as T;
     }
     return value.map((entry) => cloneSigningInput(entry, orderInput)) as T;
   }

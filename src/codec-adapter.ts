@@ -574,6 +574,27 @@ function checkOrderFields(
   }
 }
 
+/** Visit the actual batch entries, without invoking array methods or getters. */
+export function mapOrderEntries<T, U>(
+  orders: readonly T[],
+  convert: (entry: T, index: number) => U,
+): U[] {
+  if (!Array.isArray(orders)) {
+    throw new TypeError("Order inputs must use dense arrays");
+  }
+  const length = orders.length;
+  if (Reflect.ownKeys(orders).length !== length + 1) {
+    throw new TypeError("Order inputs must use dense arrays");
+  }
+  return Array.from({ length }, (_, index) => {
+    const descriptor = Object.getOwnPropertyDescriptor(orders, index);
+    if (!descriptor || !("value" in descriptor)) {
+      throw new TypeError(`Cannot copy order array entry: ${index}`);
+    }
+    return convert(descriptor.value as T, index);
+  });
+}
+
 /** The order actions as the list action they encode as: a single order or
  *  cancel is a list of one. Null for every other action. */
 function listFieldsToWasm(
@@ -608,7 +629,7 @@ function listFieldsToWasm(
       validateListSize(orders.length);
       return {
         owner,
-        orders: orders.map((entry, index) => {
+        orders: mapOrderEntries(orders, (entry, index) => {
           const path = `PlaceOrders.orders[${index}]`;
           const { kind } = entry;
           if (kind !== undefined && kind !== "limit" && kind !== "market") {
