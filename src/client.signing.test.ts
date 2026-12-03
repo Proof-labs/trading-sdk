@@ -77,6 +77,11 @@ describe("external async signer", () => {
     await expect(client.placeOrders([entry])).rejects.toThrow(
       "Cannot copy order field: maxSlippageBps",
     );
+    const entries = [entry];
+    Object.defineProperty(entries, "map", { value: () => [{ ...market }] });
+    await expect(client.placeOrders(entries)).rejects.toThrow(
+      "Order inputs must use dense arrays",
+    );
     expect(signRaw).not.toHaveBeenCalled();
   });
 
