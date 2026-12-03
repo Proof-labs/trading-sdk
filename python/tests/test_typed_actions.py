@@ -94,6 +94,20 @@ def _cancel_client_orders(i: dict) -> actions.CancelClientOrders:
     )
 
 
+def _amend_orders(i: dict) -> actions.AmendOrders:
+    return actions.AmendOrders(
+        owner=_b(i["owner"]),
+        amends=[
+            actions.AmendEntry(
+                order_id=entry["order_id"],
+                new_price=entry["new_price"],
+                new_quantity=entry["new_quantity"],
+            )
+            for entry in i["amends"]
+        ],
+    )
+
+
 BUILDERS = {
     "vote_withdrawal_paid/basic": lambda i: actions.VoteWithdrawalPaid(
         **_admin(i, "deployment_id", "chain_id", "signature")
@@ -160,6 +174,8 @@ BUILDERS = {
     "cancel_orders/two_orders": _cancel_orders,
     "cancel_client_orders/one": _cancel_client_orders,
     "cancel_client_orders/two_orders": _cancel_client_orders,
+    "amend_orders/one": _amend_orders,
+    "amend_orders/two_orders": _amend_orders,
     "propose_admin_action/update_market_fees": lambda i: actions.ProposeAdminAction(
         **_admin(i, "proposer")
     ),
@@ -263,12 +279,14 @@ def test_every_published_action_has_a_typed_builder():
 
 
 _ENTRY = actions.OrderEntry(market=1, side="Buy", price=1, quantity=1)
+_AMEND = actions.AmendEntry(order_id=1, new_price=2)
 _LISTS = {
     "place": lambda n: actions.PlaceOrders(owner=bytes(20), orders=[_ENTRY] * n),
     "cancel": lambda n: actions.CancelOrders(owner=bytes(20), order_ids=[1] * n),
     "cancel_client": lambda n: actions.CancelClientOrders(
         owner=bytes(20), client_order_ids=[1] * n
     ),
+    "amend": lambda n: actions.AmendOrders(owner=bytes(20), amends=[_AMEND] * n),
 }
 
 

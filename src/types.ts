@@ -239,6 +239,26 @@ export interface CancelClientOrders {
   clientOrderIds: bigint[];
 }
 
+/** One entry of an {@link AmendOrders} batch. Either field may be omitted to
+ *  keep the resting order's current value. */
+export interface AmendEntry {
+  /** Engine-assigned order ID to amend. */
+  orderId: bigint;
+  /** New limit price in microUSDC; omit/null to keep the current price. */
+  newPrice?: bigint | null;
+  /** New total quantity (including filled); omit/null to keep the current quantity. */
+  newQuantity?: bigint | null;
+}
+
+/** Amend 1 to {@link MAX_ORDERS_PER_BATCH} resting orders in place (action
+ *  `0x38`); each amend stands or is refused on its own. */
+export interface AmendOrders {
+  /** Account address of the orders' owner (20 bytes). */
+  owner: Address;
+  /** The amends, run in this order. */
+  amends: AmendEntry[];
+}
+
 /** Cancel all resting orders for an account, optionally scoped to one market. */
 export interface CancelAllOrders {
   /** Account address whose resting orders should be cancelled. */
@@ -1219,6 +1239,7 @@ export type TraderAction =
   | { type: "PlaceOrders"; data: PlaceOrders }
   | { type: "CancelOrders"; data: CancelOrders }
   | { type: "CancelClientOrders"; data: CancelClientOrders }
+  | { type: "AmendOrders"; data: AmendOrders }
   | { type: "CancelAllOrders"; data: CancelAllOrders }
   | { type: "CancelReplaceOrder"; data: CancelReplaceOrder }
   | { type: "AmendOrder"; data: AmendOrder }
