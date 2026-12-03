@@ -385,6 +385,13 @@ pub enum WsMessage {
         side: Side,
         level: Level,
     },
+    /// A sequence gap invalidated this market's book. Stop using it until
+    /// the next [`WsMessage::OrderbookSnapshot`] for the market.
+    OrderbookGap {
+        market: MarketId,
+        expected_seq: u64,
+        received_seq: u64,
+    },
     /// A public fill.
     Trade(WsTrade),
     /// A market's oracle price and funding state at subscribe time. Market
@@ -405,8 +412,10 @@ pub enum WsMessage {
     },
     /// A live account event.
     AccountEvent(AccountEvent),
-    /// The gateway refused a subscription (named when known), and the client
-    /// no longer holds it: [`WsClient::subscribe`] again to retry. A `code`
+    /// The gateway refused a subscription (named when known). Use
+    /// [`WsClient::subscribe`] again to retry. If the refusal was for a
+    /// gap recovery, the book remains invalid and the client reconnects
+    /// when the recovery deadline passes. A `code`
     /// of 401 on [`Subscription::AccountEvents`] means it needs auth; 429 is
     /// the gateway's rate limit or subscription cap.
     Refused {
@@ -678,8 +687,8 @@ impl Task {
         let mut market_snapshot_heights: HashMap<MarketId, u64> = HashMap::new();
         // Last delivered orderbook `seq` per market, and markets currently
         // awaiting a fresh snapshot after a sequence gap.
-        let mut book_seq: HashMap<MarketId, u64> = HashMap::new();
-        let mut resyncing_books: BTreeSet<MarketId> = BTreeSet::new();
+        let mut book_seq: HashMap<MarketId, Option<u64>> = HashMap::new();
+        let mut resyncing_books: HashMap<MarketId, BookRecovery> = HashMap::new();
         // Held subscriptions still to re-send, paced to the gateway's budget.
         let mut resend: VecDeque<Subscription> = self.subscriptions.iter().copied().collect();
         let mut allowance = RESUBSCRIBE_BURST;
@@ -695,6 +704,14 @@ impl Task {
             .subscribe_timeout
             .unwrap_or(self.config.pong_timeout);
         loop {
+            let recovery = resyncing_books
+                .iter()
+                .min_by_key(|(_, recovery)| recovery.deadline)
+                .map(|(&market, recovery)| (market, recovery.deadline));
+            if let Some((market, _)) = recovery.filter(|&(_, deadline)| Instant::now() >= deadline)
+            {
+                return End::Dropped(format!("orderbook snapshot timeout for market {market}"));
+            }
             while allowance > 0 {
                 let Some(s) = resend.pop_front() else { break };
                 allowance -= 1;
@@ -756,12 +773,15 @@ impl Task {
                                     if request.is_some() {
                                         last_answer = Some(Instant::now());
                                     }
-                                    if let Some(Request { subscription, subscribe: true, .. }) = request {
+                                    if let Some(Request { subscription, subscribe: true, .. }) = request.filter(|r| {
+                                        // A refused repeat subscribe can leave the old feed running.
+                                        !matches!(r.subscription,
+                                            Subscription::Orderbook(market) if resyncing_books.contains_key(&market))
+                                    }) {
                                         self.subscriptions.remove(&subscription);
                                         match subscription {
                                             Subscription::Orderbook(market) => {
                                                 book_seq.remove(&market);
-                                                resyncing_books.remove(&market);
                                             }
                                             Subscription::Market(market) => {
                                                 market_snapshot_heights.remove(&market);
@@ -786,6 +806,15 @@ impl Task {
                                 }
                                 Parsed::Pong | Parsed::Ignore => continue,
                             };
+                            if let WsMessage::OrderbookSnapshot { market, seq, .. } = &message {
+                                if !self.subscriptions.contains(&Subscription::Orderbook(*market))
+                                    || resyncing_books.get(market).is_some_and(|recovery| {
+                                        !seq.is_some_and(|seq| seq >= recovery.min_seq)
+                                    })
+                                {
+                                    continue;
+                                }
+                            }
                             // Data for a subscription answers its subscribe as well as an ack.
                             if let Some(s) = answered(&message) {
                                 let before = requests.len();
@@ -822,38 +851,41 @@ impl Task {
                                 }
                                 WsMessage::OrderbookSnapshot { market, seq, .. } => {
                                     resyncing_books.remove(market);
-                                    if let Some(s) = *seq {
-                                        book_seq.insert(*market, s);
-                                    } else {
-                                        book_seq.remove(market);
-                                    }
+                                    book_seq.insert(*market, *seq);
                                 }
                                 WsMessage::OrderbookUpdate { market, seq, .. } => {
                                     let market = *market;
-                                    if resyncing_books.contains(&market) {
+                                    let Some(&previous) = book_seq.get(&market) else {
+                                        continue;
+                                    };
+                                    if resyncing_books.contains_key(&market) {
                                         continue;
                                     }
                                     if let Some(got) = *seq {
-                                        if let Some(&prev) = book_seq.get(&market) {
+                                        if let Some(prev) = previous {
                                             if got <= prev {
                                                 continue;
                                             }
-                                            if got != prev.saturating_add(1) {
-                                                book_seq.remove(&market);
+                                            let expected = prev + 1; // got > prev
+                                            if got != expected {
                                                 let sub = Subscription::Orderbook(market);
-                                                if self.subscriptions.contains(&sub) {
-                                                    resyncing_books.insert(market);
-                                                    resend.retain(|&r| r != sub);
-                                                    if let Err(e) =
-                                                        self.request(ws, sub, true, &mut requests).await
-                                                    {
-                                                        return e;
-                                                    }
+                                                resyncing_books.insert(market, BookRecovery {
+                                                    deadline: Instant::now() + subscribe_timeout,
+                                                    min_seq: got,
+                                                });
+                                                if !self.deliver(WsMessage::OrderbookGap {
+                                                    market, expected_seq: expected, received_seq: got,
+                                                }).await {
+                                                    return End::Closed;
+                                                }
+                                                resend.retain(|&r| r != sub);
+                                                if let Err(e) = self.request(ws, sub, true, &mut requests).await {
+                                                    return e;
                                                 }
                                                 continue;
                                             }
                                         }
-                                        book_seq.insert(market, got);
+                                        book_seq.insert(market, Some(got));
                                     }
                                 }
                                 _ => {}
@@ -889,6 +921,8 @@ impl Task {
                 () = sleep_until(unanswered.unwrap_or(next_ping)), if unanswered.is_some() => {
                     return End::Dropped("subscribe unanswered".into());
                 },
+                // An ack confirms the request, not delivery of a usable book.
+                () = sleep_until(recovery.map_or(next_ping, |(_, deadline)| deadline)), if recovery.is_some() => {}
             }
         }
     }
@@ -964,12 +998,15 @@ struct Request {
     sent: Instant,
 }
 
+struct BookRecovery {
+    deadline: Instant,
+    min_seq: u64,
+}
+
 /// The subscription a data frame belongs to.
 fn answered(message: &WsMessage) -> Option<Subscription> {
     match message {
-        WsMessage::OrderbookSnapshot { market, .. } | WsMessage::OrderbookUpdate { market, .. } => {
-            Some(Subscription::Orderbook(*market))
-        }
+        WsMessage::OrderbookSnapshot { market, .. } => Some(Subscription::Orderbook(*market)),
         WsMessage::Trade(t) => Some(Subscription::Trades(t.market)),
         WsMessage::MarketSnapshot(s) => Some(Subscription::Market(s.market)),
         WsMessage::OraclePrice(e) => Some(Subscription::Market(e.market)),
@@ -1236,6 +1273,9 @@ fn orderbook(raw: Raw<'_>) -> Parsed {
     let this = Some(Subscription::Orderbook(market));
     match raw.kind.as_deref() {
         Some("snapshot") => {
+            if raw.seq.is_some() && (raw.bids.is_none() || raw.asks.is_none()) {
+                return malformed(this, "sequenced orderbook snapshot missing bids or asks");
+            }
             let levels =
                 |v: Option<Vec<RawLevel>>| v.unwrap_or_default().into_iter().map(|l| l.0).collect();
             Parsed::message(WsMessage::OrderbookSnapshot {

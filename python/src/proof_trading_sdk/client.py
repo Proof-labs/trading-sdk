@@ -1144,7 +1144,9 @@ class ExchangeClient:
         Returns ``{"height": int, "account": dict}`` from one response.
         Account fields use snake_case with exact integers. ``valuation_price``
         is the valuation reference (binary firing payout, not trading mark).
-        Missing references/restrictions remain None. A positional v1 account is refused.
+        Missing references/restrictions remain None. Older nodes omit the
+        ``orders`` key; an empty list means the node reported no resting orders.
+        A positional v1 account is refused.
         This read does not verify a finalized-state witness.
         """
         owner_hex = canonical_owner(self._own_owner() if owner is None else owner)

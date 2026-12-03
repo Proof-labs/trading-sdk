@@ -68,13 +68,18 @@ impl std::error::Error for MsgpackError {}
 /// Refuse payloads no integer-based read DTO may contain. `Ok(())` means the
 /// bytes are safe for a language decoder to coerce as integers.
 pub fn reject_floats(bytes: &[u8]) -> Result<(), MsgpackError> {
+    checked_value(bytes).map(|_| ())
+}
+
+pub(crate) fn checked_value(bytes: &[u8]) -> Result<Value, MsgpackError> {
     let mut cursor = Cursor::new(bytes);
     let value =
         rmpv::decode::read_value_with_max_depth(&mut cursor, MAX_DEPTH).map_err(read_error)?;
     if usize::try_from(cursor.position()).ok() != Some(bytes.len()) {
         return Err(MsgpackError::Malformed);
     }
-    validate(&value)
+    validate(&value)?;
+    Ok(value)
 }
 
 fn read_error(error: rmpv::decode::Error) -> MsgpackError {

@@ -22,6 +22,13 @@ type Log = Arc<Mutex<Vec<(String, String)>>>;
 
 /// A loopback gateway answering each request with the next canned answer.
 async fn fixture(answers: Vec<(u16, Value)>) -> (InfoClient, Log) {
+    fixture_config(answers, |config| config).await
+}
+
+async fn fixture_config(
+    answers: Vec<(u16, Value)>,
+    configure: impl FnOnce(ClientConfig) -> ClientConfig,
+) -> (InfoClient, Log) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let log: Log = Arc::default();
@@ -60,7 +67,10 @@ async fn fixture(answers: Vec<(u16, Value)>) -> (InfoClient, Log) {
             s.write_all(reply.as_bytes()).await.unwrap();
         }
     });
-    (InfoClient::new(&ClientConfig::new(url)).unwrap(), log)
+    (
+        InfoClient::new(&configure(ClientConfig::new(url))).unwrap(),
+        log,
+    )
 }
 
 fn requests(log: &Log) -> Vec<(String, String)> {
@@ -896,7 +906,31 @@ async fn candles_and_bbo_read_bars_for_the_asked_market() {
 
 #[tokio::test]
 async fn account_v2_reads_the_v2_route_and_preserves_valuation() {
-    let raw: Vec<u8> = include_str!("../../../conformance/account-v2.hex")
+    let envelope = account_v2_envelope(include_str!("../../../conformance/account-v2.hex"));
+    let (info, log) = fixture(vec![(200, envelope)]).await;
+    let snapshot = info.account_v2(mm()).await.expect("v2 fixture must decode");
+    assert_eq!(snapshot.height, u64::MAX);
+    assert_eq!(snapshot.account.positions[0].valuation_price, Some(55));
+    assert_eq!(snapshot.account.positions[0].book_restricted, Some(true));
+    let [order] = snapshot.orders().expect("reported orders") else {
+        panic!("expected one resting order")
+    };
+    assert_eq!(order.order_id, 77);
+    assert_eq!(order.market, 100);
+    assert_eq!(order.price, 54);
+    assert_eq!(order.remaining_quantity, 4);
+    assert_eq!(order.original_quantity, Some(5));
+    assert_eq!(order.filled_quantity, 1);
+    assert_eq!(order.client_order_id, Some(770));
+    assert!(order.post_only);
+    assert!(!order.reduce_only);
+    let calls = requests(&log);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, format!("GET /v2/account/{MM}"));
+}
+
+fn account_v2_envelope(hex: &str) -> Value {
+    let raw: Vec<u8> = hex
         .trim()
         .as_bytes()
         .as_chunks::<2>()
@@ -907,27 +941,16 @@ async fn account_v2_reads_the_v2_route_and_preserves_valuation() {
                 .expect("fixture hex is valid")
         })
         .collect();
-    let envelope =
-        json!({"data": base64::engine::general_purpose::STANDARD.encode(raw), "height": u64::MAX});
-    let (info, log) = fixture(vec![(200, envelope)]).await;
-    let snapshot = info.account_v2(mm()).await.expect("v2 fixture must decode");
-    assert_eq!(snapshot.height, u64::MAX);
-    let view = snapshot.account;
-    assert_eq!(view.positions[0].valuation_price, Some(55));
-    assert_eq!(view.positions[0].book_restricted, Some(true));
-    assert_eq!(view.orders.len(), 1);
-    assert_eq!(view.orders[0].order_id, 77);
-    assert_eq!(view.orders[0].market, 100);
-    assert_eq!(view.orders[0].price, 54);
-    assert_eq!(view.orders[0].remaining_quantity, 4);
-    assert_eq!(view.orders[0].original_quantity, Some(5));
-    assert_eq!(view.orders[0].filled_quantity, 1);
-    assert_eq!(view.orders[0].client_order_id, Some(770));
-    assert!(view.orders[0].post_only);
-    assert!(!view.orders[0].reduce_only);
-    let calls = requests(&log);
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0, format!("GET /v2/account/{MM}"));
+    json!({"data": base64::engine::general_purpose::STANDARD.encode(raw), "height": u64::MAX})
+}
+
+#[tokio::test]
+async fn account_v2_preserves_valuation_when_legacy_node_omits_orders() {
+    let envelope = account_v2_envelope(include_str!("../../../conformance/account-v2-legacy.hex"));
+    let (info, _) = fixture(vec![(200, envelope)]).await;
+    let snapshot = info.account_v2(mm()).await.unwrap();
+    assert_eq!(snapshot.account.positions[0].valuation_price, Some(55));
+    assert!(snapshot.orders().is_none());
 }
 
 #[tokio::test]
@@ -1085,6 +1108,50 @@ async fn committed_receipt_decodes_events_and_preserves_404() {
     let targets: Vec<String> = requests(&log).into_iter().map(|r| r.0).collect();
     let expected = format!("GET /v1/tx/{hash}");
     assert_eq!(targets, [expected.as_str(), expected.as_str()]);
+}
+
+#[tokio::test]
+async fn oracle_permissions_and_committed_receipt_honor_the_read_limit() {
+    let hash = TxHash::from_hex(&"11".repeat(32)).unwrap();
+    let permissions = data(&json!([
+        1,
+        42,
+        "Unavailable",
+        "Unavailable",
+        null,
+        null,
+        null
+    ]));
+    let receipt = json!({
+        "result": {"hash": hash.to_string(), "height": "42",
+                   "tx_result": {"code": 0, "log": ""}}
+    });
+    let (info, _) = fixture_config(
+        vec![(200, permissions.clone()), (200, receipt.clone())],
+        |config| config.with_max_read_bytes(16),
+    )
+    .await;
+    assert!(matches!(
+        info.oracle_permissions(1).await,
+        Err(Error::ResponseTooLarge)
+    ));
+    assert!(matches!(
+        info.committed_receipt(hash).await,
+        Err(Error::ResponseTooLarge)
+    ));
+
+    // The same configured limit can allow responses above the core default.
+    let mut permissions = permissions;
+    let mut receipt = receipt;
+    for reply in [&mut permissions, &mut receipt] {
+        reply["padding"] = json!(" ".repeat(300_000));
+    }
+    let (info, _) = fixture_config(vec![(200, permissions), (200, receipt)], |config| {
+        config.with_max_read_bytes(350_000)
+    })
+    .await;
+    assert_eq!(info.oracle_permissions(1).await.unwrap().market, 1);
+    assert_eq!(info.committed_receipt(hash).await.unwrap().hash, hash);
 }
 
 #[tokio::test]

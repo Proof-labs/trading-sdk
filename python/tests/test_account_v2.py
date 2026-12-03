@@ -36,10 +36,24 @@ def test_engine_vector_and_gateway_route(client):
     assert result["cashout_equity"] == 1_000_090
     assert result["positions"][0]["valuation_price"] == 55
     assert result["positions"][0]["book_restricted"] is True
+    assert result["orders"][0]["order_id"] == 77
     assert len(requests) == 1
     assert requests[0].method == "GET"
     assert requests[0].url == f"https://gateway.example/v2/account/{OWNER}"
     assert requests[0].content == b""
+
+
+def test_legacy_node_omits_orders_without_losing_valuation(client):
+    legacy = Path(__file__).parents[2] / "conformance/account-v2-legacy.hex"
+    mock(client, bytes.fromhex(legacy.read_text().strip()))
+    account = client.account_v2(OWNER)["account"]
+    assert account["cashout_equity"] == 1_000_090
+    assert "orders" not in account
+
+    raw = msgpack.unpackb(FIXTURE)
+    raw["orders"] = []
+    mock(client, msgpack.packb(raw))
+    assert client.account_v2(OWNER)["account"]["orders"] == []
 
 
 @pytest.mark.parametrize("height", [0, 2**64 - 1])

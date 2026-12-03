@@ -83,6 +83,19 @@ describe("account v2 valuation", () => {
     expect(transport.mock.calls[0][1]?.method ?? "GET").toBe("GET");
     expect(transport.mock.calls[0][1]?.body).toBeUndefined();
   });
+  it("reads valuation from an older v2 node that omits orders", async () => {
+    const legacy = Buffer.from(
+      readFileSync(
+        new URL("../conformance/account-v2-legacy.hex", import.meta.url),
+        "utf8",
+      ).trim(),
+      "hex",
+    );
+    const { client } = clientFor(legacy);
+    expect((await client.queryAccountV2(owner))?.account.cashoutEquity).toBe(
+      1_000_090n,
+    );
+  });
   it.each(["0x", "0X"])(
     "strips a %s owner prefix like the sibling owner reads",
     async (prefix) => {

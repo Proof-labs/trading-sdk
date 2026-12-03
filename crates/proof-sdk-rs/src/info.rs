@@ -146,7 +146,20 @@ pub struct ChainStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountSnapshot {
     pub height: u64,
+    /// Valuation at `height`. Use [`Self::orders`] to tell whether the node
+    /// returned the order list.
     pub account: AccountView,
+    /// Whether `account.orders` was reported by the node.
+    pub orders_available: bool,
+}
+
+impl AccountSnapshot {
+    /// Resting orders at `height`, or `None` if an older node omitted them.
+    #[must_use]
+    pub fn orders(&self) -> Option<&[proof_trading_sdk::query_v2::Order]> {
+        self.orders_available
+            .then_some(self.account.orders.as_slice())
+    }
 }
 
 #[derive(Deserialize)]
@@ -449,11 +462,13 @@ impl InfoClient {
     pub async fn account_v2(&self, owner: Address) -> Result<AccountSnapshot> {
         let envelope: AccountEnvelope = self.get_json(&format!("/v2/account/{owner}")).await?;
         let bytes = unbase64(&envelope.data)?;
-        let account =
-            proof_trading_sdk::query::decode_account_view(&bytes).map_err(Error::Decode)?;
+        let (account, orders_available) =
+            proof_trading_sdk::query::decode_account_view_with_orders(&bytes)
+                .map_err(Error::Decode)?;
         Ok(AccountSnapshot {
             height: envelope.height,
             account,
+            orders_available,
         })
     }
 
@@ -513,7 +528,10 @@ impl InfoClient {
     pub async fn oracle_permissions(&self, market: MarketId) -> Result<OraclePermissions> {
         let market = NonZeroU32::new(market)
             .ok_or_else(|| Error::InvalidInput("market id must be non-zero".into()))?;
-        Ok(self.gateway.oracle_permissions(market).await?)
+        Ok(self
+            .gateway
+            .oracle_permissions_with_limit(market, self.max_read_bytes)
+            .await?)
     }
 
     /// `GET /v1/tx/{hash}`: the committed receipt for an exact transaction hash.
@@ -527,7 +545,11 @@ impl InfoClient {
     /// A read failure: [`Error::Transport`], [`Error::Http`], [`Error::Decode`],
     /// [`Error::ResponseTooLarge`] or [`Error::Gateway`] (for a hash mismatch).
     pub async fn committed_receipt(&self, hash: TxHash) -> Result<Receipt> {
-        Ok(self.gateway.committed_receipt(hash).await?.into())
+        Ok(self
+            .gateway
+            .committed_receipt_with_limit(hash, self.max_read_bytes)
+            .await?
+            .into())
     }
 
     /// `GET /v1/deposit-address/0x{owner}`: the account's Solana USDC deposit

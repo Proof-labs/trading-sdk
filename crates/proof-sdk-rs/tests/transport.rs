@@ -73,6 +73,78 @@ fn cancel_all(c: &ExchangeClient) -> Action {
 }
 
 #[tokio::test]
+async fn committed_batch_amend_reports_must_match_the_signed_entries() {
+    let c = client("http://127.0.0.1:1");
+    let action = actions::amend_orders(
+        c.address(),
+        vec![
+            actions::amend_entry(41, Some(100), None),
+            actions::amend_entry(42, Some(101), None),
+        ],
+    )
+    .unwrap();
+    let tx = c.sign(&action).unwrap();
+    let owner = c.address().to_string();
+    let other_owner = Address::from([1; 20]).to_string();
+    let report = |owner: &str, order_ids: &[u64]| {
+        let orders: Vec<_> = order_ids
+            .iter()
+            .map(|id| json!({"outcome":"refused","order_id":id.to_string(),"code":"34"}))
+            .collect();
+        json!([{"type":"orders_amended","attributes":[
+            {"key":"owner","value":owner},
+            {"key":"orders","value":json!(orders).to_string()}
+        ]}])
+    };
+    let success = report(&owner, &[41, 42]);
+    let bad_reports = [
+        json!([]),
+        report(&owner, &[41]),
+        report(&owner, &[42, 41]),
+        report(&other_owner, &[41, 42]),
+    ];
+    let committed = |events| {
+        (
+            200,
+            json!({"status":"ok","txHash":tx.hash.to_string(),"code":0,
+                    "height":42,"log":"","events":events}),
+        )
+    };
+    let mut answers: Vec<_> = bad_reports.into_iter().map(committed).collect();
+    answers.push(committed(success.clone()));
+    for events in [report(&owner, &[41]), success] {
+        answers.push((
+            200,
+            json!({
+                "result":{"hash":tx.hash.to_string(),"height":"42",
+                          "tx_result":{"code":0,"log":"","events":events}}
+            }),
+        ));
+    }
+    let (url, _) = fixture(answers).await;
+    let c = client(&url);
+    for _ in 0..4 {
+        assert!(matches!(
+            c.send(&tx).await,
+            Err(Error::OrderResultUnreadable { receipt }) if receipt.hash == tx.hash
+        ));
+    }
+    assert_eq!(c.send(&tx).await.unwrap().amendments().unwrap().len(), 2);
+    assert!(matches!(
+        c.wait_for_signed_receipt(&tx, Duration::from_secs(2)).await,
+        Err(Error::OrderResultUnreadable { receipt }) if receipt.hash == tx.hash
+    ));
+    assert_eq!(
+        c.wait_for_signed_receipt(&tx, Duration::from_secs(2))
+            .await
+            .unwrap()
+            .amendments()
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
 async fn place_order_posts_the_signed_bytes_and_reads_the_committed_events() {
     let c = client("http://127.0.0.1:1");
     let order = c.limit_order(1, Side::Buy, 66_000_000_000, 2);

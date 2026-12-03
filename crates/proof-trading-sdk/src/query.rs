@@ -12,22 +12,43 @@ pub use proof_wire::query_v2::{InsuranceFundDirectory, InsuranceFundLedger, Insu
 
 /// Decode the map-encoded account valuation; positional v1 responses are refused.
 ///
+/// Older v2 responses decode with an empty `orders` placeholder. Use
+/// [`decode_account_view_with_orders`] if you need to tell whether orders
+/// were reported.
+///
 /// # Errors
 /// Returns an error for malformed MessagePack or an incompatible account shape.
 pub fn decode_account_view(bytes: &[u8]) -> Result<AccountView, String> {
-    /// MessagePack map markers: fixmap (0x80–0x8f), map 16 and map 32.
-    const FIXMAP: std::ops::RangeInclusive<u8> = 0x80..=0x8f;
-    const MAP16: u8 = 0xde;
-    const MAP32: u8 = 0xdf;
+    decode_account_view_with_orders(bytes).map(|(account, _)| account)
+}
 
-    crate::msgpack::reject_floats(bytes).map_err(|error| error.to_string())?;
-    let is_map = bytes
-        .first()
-        .is_some_and(|&marker| FIXMAP.contains(&marker) || marker == MAP16 || marker == MAP32);
-    if !is_map {
+/// Decode an account and report whether the node included its `orders` field.
+///
+/// # Errors
+/// Returns an error for malformed MessagePack or an incompatible account shape.
+pub fn decode_account_view_with_orders(bytes: &[u8]) -> Result<(AccountView, bool), String> {
+    use rmpv::Value;
+
+    let Value::Map(mut fields) =
+        crate::msgpack::checked_value(bytes).map_err(|error| error.to_string())?
+    else {
         return Err("account v2 must be a MessagePack map".into());
+    };
+    if fields.iter().any(|(key, _)| key.as_str() == Some("orders")) {
+        return rmp_serde::from_slice(bytes)
+            .map(|account| (account, true))
+            .map_err(|error| error.to_string());
     }
-    rmp_serde::from_slice(bytes).map_err(|error| error.to_string())
+
+    // Remove this legacy adaptation once all supported gateways serve the
+    // v2 account shape with orders. Present but invalid orders always fail.
+    fields.push((Value::from("orders"), Value::Array(Vec::new())));
+    let mut normalized = Vec::new();
+    rmpv::encode::write_value(&mut normalized, &Value::Map(fields))
+        .map_err(|error| error.to_string())?;
+    rmp_serde::from_slice(&normalized)
+        .map(|account| (account, false))
+        .map_err(|error| error.to_string())
 }
 
 /// Validate the canonical account binding using the wire's sole address derivation.
