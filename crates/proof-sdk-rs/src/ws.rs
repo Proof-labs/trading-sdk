@@ -422,12 +422,12 @@ pub enum WsMessage {
         side: Side,
         level: Level,
     },
-    /// A sequence gap invalidated this market's book. Stop using it until
+    /// A missing or non-contiguous sequence invalidated this market's book. Stop using it until
     /// the next [`WsMessage::OrderbookSnapshot`] for the market.
     OrderbookGap {
         market: MarketId,
         expected_seq: u64,
-        received_seq: u64,
+        received_seq: Option<u64>,
     },
     /// A public fill.
     Trade(WsTrade),
@@ -898,32 +898,30 @@ impl Task {
                                     if resyncing_books.contains_key(&market) {
                                         continue;
                                     }
-                                    if let Some(got) = *seq {
-                                        if let Some(prev) = previous {
-                                            if got <= prev {
-                                                continue;
-                                            }
-                                            let expected = prev + 1; // got > prev
-                                            if got != expected {
-                                                let sub = Subscription::Orderbook(market);
-                                                resyncing_books.insert(market, BookRecovery {
-                                                    deadline: Instant::now() + subscribe_timeout,
-                                                    min_seq: got,
-                                                });
-                                                if !self.deliver(WsMessage::OrderbookGap {
-                                                    market, expected_seq: expected, received_seq: got,
-                                                }).await {
-                                                    return End::Closed;
-                                                }
-                                                resend.retain(|&r| r != sub);
-                                                if let Err(e) = self.request(ws, sub, true, &mut requests).await {
-                                                    return e;
-                                                }
-                                                continue;
-                                            }
+                                    if let Some(prev) = previous {
+                                        if seq.is_some_and(|got| got <= prev) {
+                                            continue;
                                         }
-                                        book_seq.insert(market, Some(got));
+                                        let expected = prev.saturating_add(1);
+                                        if *seq != Some(expected) {
+                                            let sub = Subscription::Orderbook(market);
+                                            resyncing_books.insert(market, BookRecovery {
+                                                deadline: Instant::now() + subscribe_timeout,
+                                                min_seq: seq.unwrap_or(expected),
+                                            });
+                                            if !self.deliver(WsMessage::OrderbookGap {
+                                                market, expected_seq: expected, received_seq: *seq,
+                                            }).await {
+                                                return End::Closed;
+                                            }
+                                            resend.retain(|&r| r != sub);
+                                            if let Err(e) = self.request(ws, sub, true, &mut requests).await {
+                                                return e;
+                                            }
+                                            continue;
+                                        }
                                     }
+                                    book_seq.insert(market, *seq);
                                 }
                                 _ => {}
                             }

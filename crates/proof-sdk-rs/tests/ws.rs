@@ -763,7 +763,7 @@ async fn orderbook_seq_gap_resubscribes_only_the_gapped_market() {
         WsMessage::OrderbookGap {
             market: 1,
             expected_seq: 7,
-            received_seq: 9,
+            received_seq: Some(9),
         }
     ));
     // Market 1's gapped deltas are suppressed; market 2 still advances.
@@ -895,4 +895,78 @@ async fn gapped_book_waits_for_a_snapshot_after_refusal_or_ack() {
         ));
         server.await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn a_missing_sequence_invalidates_only_a_sequenced_book() {
+    use serde_json::json;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/ws", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        let _ = read_json(&mut ws).await;
+        let _ = read_json(&mut ws).await;
+        let snapshot = |market, seq| {
+            json!({"channel":"orderbook","type":"snapshot","market":market,"seq":seq,
+                   "bids":[],"asks":[]})
+        };
+        let update = |market| {
+            json!({"channel":"orderbook","type":"update","market":market,
+                   "side":"bid","price":100,"totalQuantity":2,"orderCount":1})
+        };
+        for frame in [
+            snapshot(1, Some(1)),
+            snapshot(2, None),
+            update(1),
+            update(2),
+        ] {
+            ws.send(Message::Text(frame.to_string().into()))
+                .await
+                .unwrap();
+        }
+        let retry = read_json(&mut ws).await;
+        assert_eq!(retry["method"], "subscribe");
+        assert_eq!(retry["params"]["market"], 1);
+        ws.send(Message::Text(snapshot(1, Some(2)).to_string().into()))
+            .await
+            .unwrap();
+        let _ = ws.next().await;
+    });
+    let (client, mut rx) = WsClient::connect(WsConfig::new(url)).await.unwrap();
+    client.subscribe(Subscription::Orderbook(1)).unwrap();
+    client.subscribe(Subscription::Orderbook(2)).unwrap();
+    for market in [1, 2] {
+        assert!(matches!(
+            next(&mut rx).await,
+            WsMessage::OrderbookSnapshot { market: got, .. } if got == market
+        ));
+    }
+    assert!(matches!(
+        next(&mut rx).await,
+        WsMessage::OrderbookGap {
+            market: 1,
+            expected_seq: 2,
+            received_seq: None
+        }
+    ));
+    assert!(matches!(
+        next(&mut rx).await,
+        WsMessage::OrderbookUpdate {
+            market: 2,
+            seq: None,
+            ..
+        }
+    ));
+    assert!(matches!(
+        next(&mut rx).await,
+        WsMessage::OrderbookSnapshot {
+            market: 1,
+            seq: Some(2),
+            ..
+        }
+    ));
+    client.close();
+    server.await.unwrap();
 }

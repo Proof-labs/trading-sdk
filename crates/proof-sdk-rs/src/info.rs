@@ -458,13 +458,24 @@ impl InfoClient {
     /// valuation references and the block height of that same response.
     ///
     /// # Errors
-    /// Returns a read or decode error, including for a positional v1 account.
+    /// Returns a read or decode error, including for a positional v1 account
+    /// or a resting order owned by another account.
     pub async fn account_v2(&self, owner: Address) -> Result<AccountSnapshot> {
         let envelope: AccountEnvelope = self.get_json(&format!("/v2/account/{owner}")).await?;
         let bytes = unbase64(&envelope.data)?;
         let (account, orders_available) =
             proof_trading_sdk::query::decode_account_view_with_orders(&bytes)
                 .map_err(Error::Decode)?;
+        let expected_owner = owner.to_bytes();
+        if account
+            .orders
+            .iter()
+            .any(|order| order.owner.0 != expected_owner)
+        {
+            return Err(Error::Decode(
+                "account v2 contains a resting order for another owner".into(),
+            ));
+        }
         Ok(AccountSnapshot {
             height: envelope.height,
             account,
