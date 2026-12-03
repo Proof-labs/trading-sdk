@@ -283,6 +283,18 @@ function toAction(
           clientOrderIds: (input.client_order_ids as unknown[]).map(big),
         },
       };
+    case ActionType.AmendOrders:
+      return {
+        type: "AmendOrders",
+        data: {
+          owner: bytes(input.owner),
+          amends: (input.amends as Record<string, unknown>[]).map((entry) => ({
+            orderId: big(entry.order_id),
+            newPrice: bigOrNull(entry.new_price),
+            newQuantity: bigOrNull(entry.new_quantity),
+          })),
+        },
+      };
     case ActionType.CancelAllOrders:
       return {
         type: "CancelAllOrders",

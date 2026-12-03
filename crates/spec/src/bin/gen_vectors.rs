@@ -157,6 +157,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     const PLACE_ORDERS: u8 = cv::PLACE_ORDERS;
     const CANCEL_ORDERS: u8 = proof_trading_sdk::codec::ActionType::CancelOrders as u8;
     const CANCEL_CLIENT_ORDERS: u8 = proof_trading_sdk::codec::ActionType::CancelClientOrders as u8;
+    const AMEND_ORDERS: u8 = proof_trading_sdk::codec::ActionType::AmendOrders as u8;
     // Retired bytes, kept only to sign the frozen envelopes below.
     const RETIRED_PLACE_ORDER: u8 = 0x01;
     const RETIRED_MARKET_ORDER: u8 = 0x04;
@@ -276,6 +277,28 @@ fn main() -> Result<(), Box<dyn Error>> {
             "cancel_client_orders/two_orders",
             CANCEL_CLIENT_ORDERS,
             json!({ "owner": owner, "client_order_ids": [99u64, 100u64] }),
+        ),
+        codec_case(
+            "amend_orders/one",
+            AMEND_ORDERS,
+            json!({
+                "owner": owner,
+                "amends": [
+                    { "order_id": 42u64, "new_price": 99_000_000u64, "new_quantity": 10u64 }
+                ]
+            }),
+        ),
+        // The engine's frozen `amend_orders_list.hex` payload, byte for byte.
+        codec_case(
+            "amend_orders/two_orders",
+            AMEND_ORDERS,
+            json!({
+                "owner": vec![0x0Au8; 20],
+                "amends": [
+                    { "order_id": 42u64, "new_price": 99_000_000u64, "new_quantity": null },
+                    { "order_id": 43u64, "new_price": null, "new_quantity": 50u64 }
+                ]
+            }),
         ),
         codec_case(
             "submit_oracle_observation/max_u64_with_confidence",
