@@ -1114,6 +1114,40 @@ class CancelClientOrders(Action):
 
 
 @dataclass
+class AmendEntry:
+    """One entry of an :class:`AmendOrders` batch. Either field may be omitted
+    to keep the resting order's current value."""
+
+    order_id: int
+    new_price: int | None = None
+    new_quantity: int | None = None
+
+    def as_wire(self) -> dict[str, Any]:
+        return {
+            "order_id": self.order_id,
+            "new_price": self.new_price,
+            "new_quantity": self.new_quantity,
+        }
+
+
+@dataclass
+class AmendOrders(Action):
+    """Amend 1 to 100 resting orders in place, each on its own;
+    ``orders_amended`` reports every entry."""
+
+    ACTION_NAME = "AmendOrders"
+    owner: bytes
+    amends: list[AmendEntry]
+
+    def fields(self) -> dict[str, Any]:
+        _check_list_size(self.amends)
+        return {
+            "owner": self.owner,
+            "amends": [entry.as_wire() for entry in self.amends],
+        }
+
+
+@dataclass
 class ApproveAgent(Action):
     ACTION_NAME = "ApproveAgent"
     owner: bytes
@@ -1584,6 +1618,8 @@ __all__ = [
     "PlaceOrders",
     "CancelOrders",
     "CancelClientOrders",
+    "AmendEntry",
+    "AmendOrders",
     "CancelAllOrders",
     "CancelReplaceOrder",
     "AmendOrder",

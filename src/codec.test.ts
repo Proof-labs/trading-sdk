@@ -940,6 +940,40 @@ describe("crypto", () => {
     }
   });
 
+  it.each([-1, 256, 1.5, NaN])(
+    "signingMessage rejects invalid action type %s",
+    (actionType) => {
+      expect(() =>
+        signingMessage(new Uint8Array(32), actionType, 0n, new Uint8Array()),
+      ).toThrow(RangeError);
+    },
+  );
+
+  it.each([-1n, 1n << 64n])("signingMessage rejects seq %s", (seq) => {
+    expect(() =>
+      signingMessage(new Uint8Array(32), 0, seq, new Uint8Array()),
+    ).toThrow(RangeError);
+  });
+
+  it.each([
+    { actionType: 0, seq: 0n },
+    { actionType: 255, seq: 0xffff_ffff_ffff_ffffn },
+  ])(
+    "signingMessage preserves byte $actionType and seq $seq",
+    ({ actionType, seq }) => {
+      const msg = signingMessage(
+        new Uint8Array(32),
+        actionType,
+        seq,
+        new Uint8Array(),
+      );
+      expect(msg[48]).toBe(actionType);
+      expect(new DataView(msg.buffer, msg.byteOffset).getBigUint64(49)).toBe(
+        seq,
+      );
+    },
+  );
+
   it("signingMessage is deterministic", () => {
     const chainId = new Uint8Array(32);
     const payload = new Uint8Array([1, 2, 3]);

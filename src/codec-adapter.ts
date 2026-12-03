@@ -575,6 +575,16 @@ function listFieldsToWasm(
         owner: action.data.owner,
         client_order_ids: action.data.clientOrderIds,
       };
+    case "AmendOrders":
+      validateListSize(action.data.amends.length);
+      return {
+        owner: action.data.owner,
+        amends: action.data.amends.map((entry) => ({
+          order_id: entry.orderId,
+          new_price: entry.newPrice ?? null,
+          new_quantity: entry.newQuantity ?? null,
+        })),
+      };
     default:
       return null;
   }

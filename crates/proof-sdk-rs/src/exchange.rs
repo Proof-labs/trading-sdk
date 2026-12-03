@@ -4,12 +4,13 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use proof_trading_sdk::codec::{self, ActionType};
 use proof_trading_sdk::gateway::{
     CommittedReceipt, ErrorKind as GatewayErrorKind, MaintenanceMode, PreAdmissionRefusal,
     RetryAfter, SubmissionOutcome, TxHash,
 };
 use proof_trading_sdk::types::{
-    Action, AtomicBasketLeg, MarketConfig, MarketId, OrderEntry, OrderId, PlaceOrder,
+    Action, AmendEntry, AtomicBasketLeg, MarketConfig, MarketId, OrderEntry, OrderId, PlaceOrder,
     PositionEpoch, Side, TriggerLimb,
 };
 use proof_trading_sdk::{crypto, sign_action, SignActionError, Signer};
@@ -18,7 +19,7 @@ use proof_trading_sdk::{decode_exec_error_kind, DecodedExecErrorKind, ErrorKind}
 use crate::actions;
 use crate::address::Address;
 use crate::error::{Error, Result};
-use crate::event::{CancelReason, Event, OrderCancellation, OrderPlacement};
+use crate::event::{CancelReason, Event, OrderAmendment, OrderCancellation, OrderPlacement};
 use crate::info::{ClientConfig, InfoClient};
 use crate::nonce::NonceAllocator;
 
@@ -129,7 +130,9 @@ impl Receipt {
     pub fn malformed_order_event(&self) -> Option<&str> {
         self.events.iter().find_map(|e| match e {
             Event::Malformed(raw)
-                if raw.kind == "orders_placed" || raw.kind == "orders_cancelled" =>
+                if raw.kind == "orders_placed"
+                    || raw.kind == "orders_cancelled"
+                    || raw.kind == "orders_amended" =>
             {
                 Some(raw.kind.as_str())
             }
@@ -167,6 +170,21 @@ impl Receipt {
             })
             .unwrap_or(&[])
     }
+
+    /// What each entry of an `AmendOrders` did, in the order sent; empty when
+    /// the transaction amended none. Reads a transaction you submitted; for
+    /// another transaction, match
+    /// [`OrdersAmended::owner`](crate::OrdersAmended::owner) in `events`.
+    #[must_use]
+    pub fn amendments(&self) -> &[OrderAmendment] {
+        self.events
+            .iter()
+            .find_map(|e| match e {
+                Event::OrdersAmended(a) => Some(a.orders.as_slice()),
+                _ => None,
+            })
+            .unwrap_or(&[])
+    }
 }
 
 /// Check an executed code-0 receipt's order events. A rejected order is
@@ -174,13 +192,55 @@ impl Receipt {
 /// fails the transaction; an order event that does not parse is
 /// [`Error::OrderResultUnreadable`]: the transaction executed, so it is never
 /// read as success or re-signed.
-fn read_order_lists(receipt: Receipt) -> Result<Receipt> {
+pub(crate) fn read_order_lists(receipt: Receipt) -> Result<Receipt> {
     if receipt.error.is_none() && receipt.malformed_order_event().is_some() {
         return Err(Error::OrderResultUnreadable {
             receipt: Box::new(receipt),
         });
     }
     Ok(receipt)
+}
+
+fn read_signed_order_lists(receipt: Receipt, tx: &SignedTx) -> Result<Receipt> {
+    let receipt = read_order_lists(receipt)?;
+    if !receipt.is_success()
+        || !codec::decode_tx_raw(&tx.bytes)
+            .is_ok_and(|raw| raw.action_type == ActionType::AmendOrders as u8)
+    {
+        return Ok(receipt);
+    }
+
+    if amend_report_matches(&receipt, tx) {
+        Ok(receipt)
+    } else {
+        Err(Error::OrderResultUnreadable {
+            receipt: Box::new(receipt),
+        })
+    }
+}
+
+fn amend_report_matches(receipt: &Receipt, tx: &SignedTx) -> bool {
+    let Ok(decoded) = codec::decode_tx(&tx.bytes) else {
+        return false;
+    };
+    let Action::AmendOrders(batch) = decoded.action else {
+        return false;
+    };
+    let mut reports = receipt.events.iter().filter_map(|event| match event {
+        Event::OrdersAmended(report) => Some(report),
+        _ => None,
+    });
+    let Some(report) = reports.next() else {
+        return false;
+    };
+    let ids = report.orders.iter().map(|entry| match entry {
+        OrderAmendment::Amended { order_id, .. } | OrderAmendment::Refused { order_id, .. } => {
+            *order_id
+        }
+    });
+    reports.next().is_none()
+        && report.owner.to_bytes() == batch.owner
+        && ids.eq(batch.amends.as_slice().iter().map(|entry| entry.order_id))
 }
 
 /// The reduce-only market entry flattening a position held on `side` for
@@ -337,6 +397,14 @@ impl Submitted {
         self.receipt()
             .filter(|r| r.is_success())
             .map(Receipt::cancellations)
+    }
+
+    /// Each amend's outcome, in order; `None` without an executed verdict.
+    #[must_use]
+    pub fn amendments(&self) -> Option<&[OrderAmendment]> {
+        self.receipt()
+            .filter(|r| r.is_success())
+            .map(Receipt::amendments)
     }
 }
 
@@ -614,7 +682,9 @@ impl ExchangeClient {
             })?;
         let wait = retry_after(s.retry_after);
         let status = match status(s.outcome) {
-            TxStatus::Committed(receipt) => TxStatus::Committed(read_order_lists(receipt)?),
+            TxStatus::Committed(receipt) => {
+                TxStatus::Committed(read_signed_order_lists(receipt, tx)?)
+            }
             other => other,
         };
         Ok(Submitted {
@@ -648,7 +718,7 @@ impl ExchangeClient {
     pub async fn submit_and_wait(&self, action: &Action, timeout: Duration) -> Result<Submitted> {
         let mut submitted = self.submit(action).await?;
         if submitted.is_pending() {
-            let receipt = match self.wait_for_receipt(submitted.tx.hash, timeout).await {
+            let receipt = match self.wait_for_signed_receipt(&submitted.tx, timeout).await {
                 Ok(receipt) => receipt,
                 Err(e @ (Error::ReceiptTimeout { .. } | Error::OrderResultUnreadable { .. })) => {
                     return Err(e)
@@ -693,6 +763,23 @@ impl ExchangeClient {
             }
             delay = (delay + RECEIPT_POLL_STEP).min(RECEIPT_POLL_MAX);
         }
+    }
+
+    /// Poll for a signed transaction and verify that a successful batch amend
+    /// reports an outcome for each submitted entry in order. Keep the
+    /// [`SignedTx`] when a submission is pending so the report can be checked.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::wait_for_receipt`], including [`Error::OrderResultUnreadable`]
+    /// if the committed batch report is missing or does not match the action.
+    pub async fn wait_for_signed_receipt(
+        &self,
+        tx: &SignedTx,
+        timeout: Duration,
+    ) -> Result<Receipt> {
+        let receipt = self.wait_for_receipt(tx.hash, timeout).await?;
+        read_signed_order_lists(receipt, tx)
     }
 
     // -- order helpers --------------------------------------------------------
@@ -841,6 +928,21 @@ impl ExchangeClient {
             new_quantity,
         ))
         .await
+    }
+
+    /// Amend 1 to 100 resting orders under one signature, each amended or
+    /// refused on its own ([`actions::amend_orders`]). On commit,
+    /// [`Receipt::amendments`] / [`Submitted::amendments`] say what each
+    /// entry did. Use [`Self::wait_for_signed_receipt`] with the returned
+    /// transaction when submission is pending.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidInput`] for no amends or more than 100, else as
+    /// [`Self::submit`].
+    pub async fn amend_orders(&self, amends: Vec<AmendEntry>) -> Result<Submitted> {
+        self.submit(&actions::amend_orders(self.address(), amends)?)
+            .await
     }
 
     /// Atomically cancel exchange order `order_id` and place `order`
@@ -1295,15 +1397,39 @@ mod tests {
 
     #[test]
     fn an_order_event_that_does_not_parse_is_never_success() {
-        let malformed = Event::Malformed(proof_trading_sdk::gateway::TxEvent {
-            kind: "orders_placed".into(),
-            attributes: Vec::new(),
+        for kind in ["orders_placed", "orders_cancelled", "orders_amended"] {
+            let malformed = Event::Malformed(proof_trading_sdk::gateway::TxEvent {
+                kind: kind.into(),
+                attributes: Vec::new(),
+            });
+            let err = read(vec![malformed]).unwrap_err();
+            let shown = err.to_string();
+            assert!(
+                shown.contains("executed at height 9") && shown.contains("do not sign it again")
+            );
+            let receipt = unreadable_receipt(Err(err));
+            assert_eq!((receipt.height, receipt.error), (9, None));
+        }
+    }
+
+    #[test]
+    fn amendments_read_each_entry_only_on_executed_success() {
+        let entry = OrderAmendment::Refused {
+            order_id: 7,
+            error: EngineError::new(34, None),
+        };
+        let event = Event::OrdersAmended(crate::OrdersAmended {
+            owner: Address([1; 20]),
+            orders: vec![entry],
         });
-        let err = read(vec![malformed]).unwrap_err();
-        let shown = err.to_string();
-        assert!(shown.contains("executed at height 9") && shown.contains("do not sign it again"));
-        let receipt = unreadable_receipt(Err(err));
-        assert_eq!((receipt.height, receipt.error), (9, None));
+        let ok = committed(vec![event]);
+        assert_eq!(ok.amendments(), Some(&[entry][..]));
+        assert_eq!(ok.receipt().unwrap().amendments(), &[entry][..]);
+        let pending = Submitted {
+            status: TxStatus::Pending,
+            ..committed(Vec::new())
+        };
+        assert!(pending.amendments().is_none());
     }
 
     #[test]

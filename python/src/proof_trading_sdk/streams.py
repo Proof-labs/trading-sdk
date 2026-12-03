@@ -34,6 +34,7 @@ _FAMILIES = {
     "trade_executed": "fill",
     "orders_placed": "orderUpdate",
     "orders_cancelled": "orderUpdate",
+    "orders_amended": "orderUpdate",
     "order_amended": "orderUpdate",
     # Retired per-order events, still in stored history.
     "order_placed": "orderUpdate",

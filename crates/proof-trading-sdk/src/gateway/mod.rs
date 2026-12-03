@@ -560,8 +560,32 @@ impl GatewayClient {
         path: &str,
         body: Option<&SignedRequest>,
     ) -> Result<ResponseBody, GatewayError> {
-        self.request_body(operation, method, path, body, ErrorBody::Refuse)
-            .await
+        self.request_body(
+            operation,
+            method,
+            path,
+            body,
+            ErrorBody::Refuse,
+            self.max_response_bytes,
+        )
+        .await
+    }
+
+    async fn read_with_limit(
+        &self,
+        operation: Operation,
+        path: &str,
+        max_bytes: usize,
+    ) -> Result<ResponseBody, GatewayError> {
+        self.request_body::<SignedRequest>(
+            operation,
+            Method::GET,
+            path,
+            None,
+            ErrorBody::Refuse,
+            max_bytes,
+        )
+        .await
     }
 
     async fn request_body<B: Serialize + ?Sized>(
@@ -571,6 +595,7 @@ impl GatewayClient {
         path: &str,
         body: Option<&B>,
         error_body: ErrorBody,
+        max_bytes: usize,
     ) -> Result<ResponseBody, GatewayError> {
         let url = self
             .base
@@ -602,7 +627,7 @@ impl GatewayClient {
         }
         if response
             .content_length()
-            .is_some_and(|n| n > self.max_response_bytes as u64)
+            .is_some_and(|n| n > max_bytes as u64)
         {
             return Err(error(ErrorKind::BodyTooLarge));
         }
@@ -612,7 +637,7 @@ impl GatewayClient {
             e.retry_after = retry_after;
             e
         })? {
-            if chunk.len() > self.max_response_bytes.saturating_sub(bytes.len()) {
+            if chunk.len() > max_bytes.saturating_sub(bytes.len()) {
                 return Err(error(ErrorKind::BodyTooLarge));
             }
             bytes.extend_from_slice(&chunk);
@@ -656,14 +681,19 @@ impl GatewayClient {
         &self,
         market: NonZeroU32,
     ) -> Result<OraclePermissions, GatewayError> {
+        self.oracle_permissions_with_limit(market, self.max_response_bytes)
+            .await
+    }
+
+    /// Read oracle permissions with an explicit response body limit in bytes.
+    pub async fn oracle_permissions_with_limit(
+        &self,
+        market: NonZeroU32,
+        max_bytes: usize,
+    ) -> Result<OraclePermissions, GatewayError> {
         let op = Operation::OraclePermissions;
         let body = self
-            .request(
-                op,
-                Method::GET,
-                &format!("/v1/oracle/permissions/{market}"),
-                None,
-            )
+            .read_with_limit(op, &format!("/v1/oracle/permissions/{market}"), max_bytes)
             .await?;
         let read: EncodedRead = body.decode(op)?;
         let bytes = STANDARD
@@ -705,6 +735,7 @@ impl GatewayClient {
                 "/info",
                 Some(&InfoRequest::ClearinghouseState { user: addr }),
                 ErrorBody::Classify,
+                self.max_response_bytes,
             )
             .await?;
         if !body.status.is_success() {
@@ -744,6 +775,7 @@ impl GatewayClient {
                         action: STANDARD.encode(bytes),
                     }),
                     R::ERROR_BODY,
+                    self.max_response_bytes,
                 )
                 .await?;
             if R::ERROR_BODY == ErrorBody::Classify && body.retry_after.is_none() {
@@ -825,9 +857,19 @@ impl GatewayClient {
     /// yet indexed) is nonterminal: keep the transaction pending and reconcile
     /// later. Not found never proves the transaction cannot still execute.
     pub async fn committed_receipt(&self, hash: TxHash) -> Result<CommittedReceipt, GatewayError> {
+        self.committed_receipt_with_limit(hash, self.max_response_bytes)
+            .await
+    }
+
+    /// Read a committed receipt with an explicit response body limit in bytes.
+    pub async fn committed_receipt_with_limit(
+        &self,
+        hash: TxHash,
+        max_bytes: usize,
+    ) -> Result<CommittedReceipt, GatewayError> {
         let op = Operation::Receipt;
         let body = self
-            .request(op, Method::GET, &format!("/v1/tx/{hash}"), None)
+            .read_with_limit(op, &format!("/v1/tx/{hash}"), max_bytes)
             .await?;
         let read: TxRead = rpc_result(body.decode(op)?, op)?;
         matching_hash(&read.hash, hash, op)?;

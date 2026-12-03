@@ -71,10 +71,9 @@ pub enum Error {
     /// A submission got no verdict and may have landed. `tx` is exactly what
     /// was sent; `source` is why no verdict came back.
     Unconfirmed { tx: SignedTx, source: Box<Error> },
-    /// The transaction executed with code 0, but an `orders_placed` or
-    /// `orders_cancelled` event did not parse. What each order did is
-    /// unknown. Not a rejection: reconcile `receipt.hash` (open orders,
-    /// fills) and never sign the action again.
+    /// The transaction executed with code 0, but its order report could not
+    /// be read or verified. Reconcile `receipt.hash` (open orders, fills)
+    /// and never sign the action again.
     OrderResultUnreadable { receipt: Box<Receipt> },
     /// A core transport failure with no closer match above (a hash mismatch,
     /// a rejected option), as the core reported it.
@@ -109,7 +108,7 @@ impl fmt::Display for Error {
             }
             Error::OrderResultUnreadable { receipt } => write!(
                 f,
-                "{} executed at height {} but its {} event did not parse; \
+                "{} executed at height {} but its {} report could not be read or verified; \
                  reconcile by hash, do not sign it again",
                 receipt.hash,
                 receipt.height,
