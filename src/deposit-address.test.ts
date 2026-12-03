@@ -350,7 +350,7 @@ describe("queryDepositAddress — other answers", () => {
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it("re-throws an abort that ends the body instead of calling it malformed", async () => {
+  it("classifies a transport abort that ends the body as a transport failure", async () => {
     const aborted = new DOMException(
       "The operation was aborted.",
       "AbortError",
@@ -365,7 +365,11 @@ describe("queryDepositAddress — other answers", () => {
     });
     const { client } = clientAnswering(new Response(body, { status: 200 }));
     const error = await rejection(client.queryDepositAddress(account));
-    expect(error).toBe(aborted);
+    expect(error).toMatchObject({
+      name: "GatewayReadError",
+      kind: "transport",
+      cause: aborted,
+    });
   });
 
   it("rejects with the caller's reason when aborted mid-body", async () => {

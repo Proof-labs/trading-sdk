@@ -1616,12 +1616,13 @@ export class ExchangeClient {
     url: string,
     purpose: "account" | "query" = "query",
     options?: BoundedReadOptions,
+    prepare?: () => Promise<void>,
   ): Promise<Record<string, unknown>> {
     const json = (await boundedGatewayJson(
       url,
       this.httpTransport,
       { ...this.readOptions, ...options },
-      { purpose, maxBytes: LEGACY_READ_MAX_BYTES },
+      { purpose, maxBytes: LEGACY_READ_MAX_BYTES, prepare },
     )) as Record<string, unknown>;
     if (json.error) {
       throw new GatewayReadError(
@@ -1639,16 +1640,7 @@ export class ExchangeClient {
    *  chain-id binding, which a read never needs. */
   private async strictDecode(bytes: Uint8Array): Promise<unknown> {
     await initWasm();
-    return this.strictDecodeReady(bytes);
-  }
-
-  private strictDecodeReady(bytes: Uint8Array): unknown {
-    // Decode first, then preflight: a payload the decoder already refuses
-    // keeps its own message; the preflight only adds rejections for bytes that
-    // decode cleanly.
-    const value = msgpackDecoder.decode(bytes);
-    rejectFloats(bytes);
-    return value;
+    return strictDecodeMessagePack(bytes);
   }
 
   /** Strictly decode a wire-typed read response in the Rust core. */
@@ -1683,11 +1675,11 @@ export class ExchangeClient {
       `${this.readBaseUrl}${path}`,
       "query",
       options,
+      initWasm,
     );
-    await initWasm();
     return asReadError("data", () => {
       const bytes = fromBase64(requireEncodedData(json, path));
-      const raw = this.strictDecodeReady(bytes) as [unknown[], unknown[]];
+      const raw = strictDecodeMessagePack(bytes) as [unknown[], unknown[]];
       const parseLevel = (arr: unknown[]): OrderbookLevel => ({
         price: BigInt(arr[0] as number | bigint),
         totalQty: BigInt(arr[1] as number | bigint),
@@ -1730,8 +1722,8 @@ export class ExchangeClient {
       `${this.readBaseUrl}${path}`,
       "query",
       options,
+      initWasm,
     );
-    await initWasm();
     return asReadError("data", () => {
       const bytes = fromBase64(requireEncodedData(json, path));
       const raw = this.decodeReadReady("Markets", bytes) as unknown[];
@@ -3169,6 +3161,13 @@ function accountWsAuthMessage(
 // Legacy lists carry base64 inside JSON, including payloads with their own
 // decoded size caps. Bound the envelope without shrinking those payload caps.
 const LEGACY_READ_MAX_BYTES = 8 * 1024 * 1024;
+
+function strictDecodeMessagePack(bytes: Uint8Array): unknown {
+  // Decode first so a payload the decoder already refuses keeps its message.
+  const value = msgpackDecoder.decode(bytes);
+  rejectFloats(bytes);
+  return value;
+}
 
 /**
  * Governance reads carry a MessagePack envelope in `data`. A successful HTTP

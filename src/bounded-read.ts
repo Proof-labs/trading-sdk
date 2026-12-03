@@ -301,6 +301,7 @@ export async function boundedGatewayJson(
     timeoutMs,
   );
   let response: Response | undefined;
+  let startedTransport = false;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let onAbort: () => void = () => {};
   const cancelled = new Promise<never>((_, reject) => {
@@ -312,6 +313,7 @@ export async function boundedGatewayJson(
       await Promise.race([request.prepare(), cancelled]);
       checkDeadline();
     }
+    startedTransport = true;
     const pending = transport(
       url,
       {
@@ -450,8 +452,7 @@ export async function boundedGatewayJson(
     if (error instanceof GatewayReadError || error instanceof GatewayHttpError)
       throw error;
     if (controller.signal.aborted) throw controller.signal.reason;
-    if (error instanceof DOMException && error.name === "AbortError")
-      throw error;
+    if (!startedTransport) throw error;
     throw new GatewayReadError(
       "transport",
       "response",
