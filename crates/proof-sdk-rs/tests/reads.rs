@@ -1111,6 +1111,45 @@ async fn committed_receipt_decodes_events_and_preserves_404() {
 }
 
 #[tokio::test]
+async fn committed_receipt_with_unreadable_amend_event_is_never_success() {
+    let hash_hex = "8D4D7F2C1A5E0B6F3C9A2E7D1B4F8A6C0E3D5B7A9C1E2F4A6B8D0C2E4F6A8B0C";
+    let hash = TxHash::from_hex(hash_hex).expect("hash is 32 hex bytes");
+    let (info, _log) = fixture(vec![(
+        200,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "hash": hash_hex,
+                "height": "106",
+                "tx_result": {
+                    "code": 0,
+                    "log": "",
+                    "events": [{
+                        "type": "orders_amended",
+                        "attributes": [
+                            {"key": "owner", "value": MM},
+                            {"key": "orders", "value": "[{\"outcome\":\"bogus\"}]"}
+                        ]
+                    }]
+                }
+            }
+        }),
+    )])
+    .await;
+
+    let err = info
+        .committed_receipt(hash)
+        .await
+        .expect_err("an executed receipt with an unreadable order event is not success");
+    let Error::OrderResultUnreadable { receipt } = err else {
+        panic!("expected OrderResultUnreadable, got {err:?}");
+    };
+    assert_eq!(receipt.height, 106);
+    assert_eq!(receipt.malformed_order_event(), Some("orders_amended"));
+}
+
+#[tokio::test]
 async fn oracle_permissions_and_committed_receipt_honor_the_read_limit() {
     let hash = TxHash::from_hex(&"11".repeat(32)).unwrap();
     let permissions = data(&json!([

@@ -192,7 +192,7 @@ impl Receipt {
 /// fails the transaction; an order event that does not parse is
 /// [`Error::OrderResultUnreadable`]: the transaction executed, so it is never
 /// read as success or re-signed.
-fn read_order_lists(receipt: Receipt) -> Result<Receipt> {
+pub(crate) fn read_order_lists(receipt: Receipt) -> Result<Receipt> {
     if receipt.error.is_none() && receipt.malformed_order_event().is_some() {
         return Err(Error::OrderResultUnreadable {
             receipt: Box::new(receipt),

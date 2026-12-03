@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use proof_sdk_rs::{
-    AccountAuth, Address, FundingRate, LocalSigner, MarketFundingSnapshot, OraclePrice, Signer,
-    Subscription, WsClient, WsConfig, WsMessage,
+    query_v2::OracleReason, AccountAuth, Address, FundingRate, LocalSigner, MarketFundingSnapshot,
+    OraclePrice, OracleUnavailableReason, Signer, Subscription, WsClient, WsConfig, WsMessage,
 };
 use serde_json::Value;
 use tokio::net::TcpListener;
@@ -618,7 +618,7 @@ async fn market_channel_drops_events_at_or_below_snapshot_height() {
     assert_eq!(
         unavail.oracle_price,
         OraclePrice::Unavailable {
-            reason: Some("expired_source".into()),
+            reason: Some(OracleUnavailableReason::Known(OracleReason::ExpiredSource)),
         }
     );
 

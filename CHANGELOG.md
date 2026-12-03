@@ -14,9 +14,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is
   not a map keyed by field name, or a name that is not a string (a status
   sent as the integer 0, for example), refuses the whole read.
+- **All SDKs:** `AmendOrders` (`0x38`) amends 1 to 100 resting orders under
+  one signature. Rust adds `actions::amend_orders`,
+  `ExchangeClient::amend_orders` / `ExchangeClient::wait_for_signed_receipt`
+  (verifying the committed report against the submitted owner and order ids in
+  request order), `Event::OrdersAmended`, and `Receipt::amendments` /
+  `Submitted::amendments`; TypeScript and Python add `AmendEntry` and
+  `AmendOrders`.
+- **Rust (`proof-sdk-rs`):** `Subscription::Market` streams a market's oracle
+  price and funding: a `MarketSnapshot`, then `OraclePrice` (with open
+  `OracleUnavailableReason`) and `MarketFunding` frames. Frames at or below
+  the snapshot height are dropped.
+- **Rust (`proof-sdk-rs`):** `WsClient` tracks each book's `seq`. It drops
+  repeated deltas, emits `WsMessage::OrderbookGap` on a sequence gap, keeps
+  the book invalid across refused resubscribes until a replacement snapshot
+  arrives, and bounds recovery with a snapshot deadline.
+- **Rust (`proof-sdk-rs`):** `InfoClient::markets_snapshot`,
+  `InfoClient::oracle_permissions`, `InfoClient::committed_receipt`, and
+  `InfoClient::deposit_address`. `oracle_permissions` and `committed_receipt`
+  honor `ClientConfig::with_max_read_bytes`, and `committed_receipt` returns
+  `Error::OrderResultUnreadable` for an executed transaction whose order
+  event does not parse, matching `wait_for_receipt`.
+- **Rust (`proof-trading-sdk`, `proof-sdk-rs`) & Python:** `account-v2`
+  supports resting `orders` from `proof-wire` `3c65da98` (`exchange#1723`)
+  while keeping pre-change account maps readable without conflating unreported
+  orders with an empty book (`AccountSnapshot::orders()` / `orders_available`
+  in Rust, `orders_available` in Python).
 
 ### Changed
 
+- **Breaking (Rust, `proof-sdk-rs`):** `WsMessage::OrderbookSnapshot` gains
+  `height` and `seq`, `WsMessage::OrderbookUpdate` gains `height`, `seq`, and
+  `last`, and `AccountSnapshot` gains `orders_available`. Patterns or struct
+  literals naming every field need updating.
 - **Breaking (Rust, `proof-sdk-rs`):** `PredictionSettled` and `ConditionMet`
   gain `fund_charged`, the part of the settlement loss the pool's insurance
   fund paid for the owner; 0 when the engine did not report it, as on blocks

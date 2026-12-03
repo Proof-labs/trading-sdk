@@ -99,7 +99,8 @@ pub use state::{
 #[cfg(feature = "ws")]
 pub use ws::{
     AccountAuth, MarketFunding, MarketFundingSnapshot, MarketSnapshot, OraclePrice,
-    OraclePriceUpdate, Subscription, WsAccount, WsClient, WsConfig, WsMessage, WsReceiver, WsTrade,
+    OraclePriceUpdate, OracleUnavailableReason, Subscription, WsAccount, WsClient, WsConfig,
+    WsMessage, WsReceiver, WsTrade,
 };
 
 /// The core crate, re-exported so callers need one dependency.

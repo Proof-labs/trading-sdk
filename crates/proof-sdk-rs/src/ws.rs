@@ -20,9 +20,12 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use futures_util::{SinkExt, Stream, StreamExt};
 use proof_trading_sdk::gateway::TxHash;
 use proof_trading_sdk::query::AccountInfo;
+use proof_trading_sdk::query_v2::OracleReason;
 use proof_trading_sdk::reads;
 use proof_trading_sdk::types::{FundingRate, MarketId, Side};
 use proof_trading_sdk::Signer;
+use serde::de::value::Error as DeValueError;
+use serde::de::IntoDeserializer;
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
 use tokio::sync::{mpsc, Notify};
@@ -259,6 +262,40 @@ pub enum Subscription {
     AccountEvents(Address),
 }
 
+/// Why a market's oracle price is unavailable on a block. A reason newer than
+/// this SDK reads as [`Self::Other`] instead of failing the frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OracleUnavailableReason {
+    /// A reason the engine's wire names.
+    Known(OracleReason),
+    /// A reason this version does not name, as the engine wrote it.
+    Other(String),
+}
+
+impl From<&str> for OracleUnavailableReason {
+    fn from(s: &str) -> Self {
+        let parsed: std::result::Result<OracleReason, DeValueError> =
+            OracleReason::deserialize(s.into_deserializer());
+        match parsed {
+            Ok(OracleReason::Unknown) | Err(_) => Self::Other(s.to_owned()),
+            Ok(known) => Self::Known(known),
+        }
+    }
+}
+
+impl std::fmt::Display for OracleUnavailableReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Known(r) => match serde_json::to_value(r) {
+                Ok(serde_json::Value::String(s)) => f.write_str(&s),
+                _ => write!(f, "{r:?}"),
+            },
+            Self::Other(s) => f.write_str(s),
+        }
+    }
+}
+
 /// Oracle price state reported on the `market` channel (in snapshots and live
 /// `oraclePrice` frames).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -273,9 +310,9 @@ pub enum OraclePrice {
     },
     /// No usable oracle price this block; price-dependent actions are refused.
     Unavailable {
-        /// Engine reason (for example `"expired_source"`, `"session_closed"`),
+        /// Engine reason (for example `ExpiredSource`, `SessionClosed`),
         /// when reported.
-        reason: Option<String>,
+        reason: Option<OracleUnavailableReason>,
     },
 }
 
@@ -1216,7 +1253,7 @@ fn parse_oracle_price(
             None => Err("oraclePrice with status ok missing price"),
         },
         Some("unavailable") => Ok(OraclePrice::Unavailable {
-            reason: reason.map(Cow::into_owned),
+            reason: reason.as_deref().map(OracleUnavailableReason::from),
         }),
         Some(_) => Err("oraclePrice has unknown status"),
         None => Err("oraclePrice missing status"),
@@ -1773,7 +1810,7 @@ mod tests {
                 market: 2,
                 height: 50,
                 oracle_price: Some(OraclePrice::Unavailable {
-                    reason: Some("expired_source".into()),
+                    reason: Some(OracleUnavailableReason::Known(OracleReason::ExpiredSource)),
                 }),
                 funding: None,
             }
@@ -1830,7 +1867,7 @@ mod tests {
                 height: 124,
                 block_time_ms: Some(1_767_225_600_500),
                 oracle_price: OraclePrice::Unavailable {
-                    reason: Some("stale_price".into()),
+                    reason: Some(OracleUnavailableReason::Other("stale_price".into())),
                 },
             }
         );
