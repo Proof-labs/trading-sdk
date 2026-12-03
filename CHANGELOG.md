@@ -44,7 +44,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - **Breaking (Rust, `proof-trading-sdk`):** Import `Deposit` and `Withdraw`
-  from `proof_trading_sdk::types` instead of `proof_trading_sdk::prelude`.
+  from `proof_trading_sdk::types` instead of `proof_trading_sdk::errors::prelude`.
   The incumbent wire still supports both types.
 - **Breaking (Rust, `proof-sdk-rs`):** `WsMessage::OrderbookSnapshot` gains
   `height` and `seq`, `WsMessage::OrderbookUpdate` gains `height`, `seq`, and
