@@ -908,7 +908,11 @@ async fn candles_and_bbo_read_bars_for_the_asked_market() {
 async fn account_v2_reads_the_v2_route_and_preserves_valuation() {
     let envelope = account_v2_envelope(include_str!("../../../conformance/account-v2.hex"));
     let (info, log) = fixture(vec![(200, envelope)]).await;
-    let snapshot = info.account_v2(mm()).await.expect("v2 fixture must decode");
+    let owner = Address::from([0xa1; 20]);
+    let snapshot = info
+        .account_v2(owner)
+        .await
+        .expect("v2 fixture must decode");
     assert_eq!(snapshot.height, u64::MAX);
     assert_eq!(snapshot.account.positions[0].valuation_price, Some(55));
     assert_eq!(snapshot.account.positions[0].book_restricted, Some(true));
@@ -926,7 +930,17 @@ async fn account_v2_reads_the_v2_route_and_preserves_valuation() {
     assert!(!order.reduce_only);
     let calls = requests(&log);
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0, format!("GET /v2/account/{MM}"));
+    assert_eq!(calls[0].0, format!("GET /v2/account/{owner}"));
+}
+
+#[tokio::test]
+async fn account_v2_refuses_an_order_owned_by_another_account() {
+    let envelope = account_v2_envelope(include_str!("../../../conformance/account-v2.hex"));
+    let (info, _) = fixture(vec![(200, envelope)]).await;
+    assert!(matches!(
+        info.account_v2(mm()).await,
+        Err(Error::Decode(message)) if message.contains("another owner")
+    ));
 }
 
 fn account_v2_envelope(hex: &str) -> Value {

@@ -134,6 +134,7 @@ function familyOf(eventType: string): string {
       return "fill";
     case "orders_placed":
     case "orders_cancelled":
+    case "orders_amended":
     case "order_placed":
     case "order_cancelled":
     case "order_amended":

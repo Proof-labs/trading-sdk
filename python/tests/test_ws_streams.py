@@ -320,14 +320,16 @@ def test_a_backfilled_order_rejection_is_typed_as_an_order_update(monkeypatch) -
 def test_backfilled_list_events_are_typed_as_order_updates(monkeypatch) -> None:
     placed = ev(11, "RR", 0, "orders_placed")
     cancelled = ev(11, "RR", 1, "orders_cancelled")
+    amended = ev(11, "RR", 2, "orders_amended")
     first = RecoverySocket([snap(10), live_frame(A)])
     second = RecoverySocket([snap(12)])
     frames, _, _ = run_stream(
-        monkeypatch, [first, second], [indexed(12), page(A, placed, cancelled, D)], 6
+        monkeypatch, [first, second], [indexed(12), page(A, placed, cancelled, amended, D)], 7
     )
     assert [(f["eventType"], f["type"]) for f in frames if f.get("backfilled")] == [
         ("orders_placed", "orderUpdate"),
         ("orders_cancelled", "orderUpdate"),
+        ("orders_amended", "orderUpdate"),
         ("fees_collected", "accountEvent"),
     ]
 
