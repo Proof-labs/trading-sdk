@@ -29,7 +29,11 @@ import {
   type AccountHistoryRow,
   type AccountRecoveryStatus,
 } from "./account-recovery.js";
-import { FeedSubscriptionError, GatewayHttpError } from "./errors.js";
+import {
+  FeedSubscriptionError,
+  GatewayHttpError,
+  GatewayReadError,
+} from "./errors.js";
 import {
   decodeCashFlowEvents,
   decodeHistoryPositionsPage,
@@ -1576,23 +1580,17 @@ export class ExchangeClient {
    * decode identically.
    */
   private async queryOwnerScoped(
-    info: Record<string, unknown>,
+    info: { type: string } & Record<string, unknown>,
     nodePath: string,
+    body: string = JSON.stringify(info),
   ): Promise<Record<string, unknown>> {
     return this.useGateway
-      ? this.queryOwnerScopedInfo(String(info.type), JSON.stringify(info))
+      ? postInfoJson(this.httpTransport, this.gatewayUrl, body, {
+          purpose: "account",
+          priority: "urgent",
+          surface: `api_info_${info.type}`,
+        })
       : this.apiJson(`${this.apiUrl}${nodePath}`, "account");
-  }
-
-  private queryOwnerScopedInfo(
-    type: string,
-    body: string,
-  ): Promise<Record<string, unknown>> {
-    return postInfoJson(this.httpTransport, this.gatewayUrl, body, {
-      purpose: "account",
-      priority: "urgent",
-      surface: `api_info_${type}`,
-    });
   }
 
   /** `fetchApiJson` through this client's transport. */
@@ -2116,25 +2114,27 @@ export class ExchangeClient {
       throw new RangeError("Withdrawal id must be an unsigned 64-bit bigint");
     }
     // Write the decimal digits directly: the gateway expects a JSON u64.
-    const type = "withdrawalStatus";
-    const json = this.useGateway
-      ? await this.queryOwnerScopedInfo(
-          type,
-          `{"type":"${type}","withdrawalId":${id}}`,
-        )
-      : await this.apiJson(`${this.apiUrl}/v1/withdrawal/${id}`, "account");
+    const json = await this.queryOwnerScoped(
+      { type: "withdrawalStatus" },
+      `/v1/withdrawal/${id}`,
+      `{"type":"withdrawalStatus","withdrawalId":${id}}`,
+    );
     const bytes = fromBase64(json.data as string);
     const raw = await this.strictDecode(bytes);
     if (raw === null) return null;
-    if (!Array.isArray(raw)) throw new Error("Invalid withdrawal response");
-    const responseId: unknown = raw[0];
-    if (
-      responseId !== id &&
-      (typeof responseId !== "number" ||
-        !Number.isSafeInteger(responseId) ||
-        BigInt(responseId) !== id)
-    ) {
-      throw new Error("Withdrawal response id does not match the requested id");
+    if (!Array.isArray(raw)) {
+      throw new GatewayReadError(
+        "malformed",
+        "withdrawal",
+        "Invalid withdrawal response",
+      );
+    }
+    if (!wireU64Equals(raw[0], id)) {
+      throw new GatewayReadError(
+        "binding",
+        "withdrawal.id",
+        "Withdrawal response id does not match the requested id",
+      );
     }
     return {
       id,
@@ -3138,6 +3138,16 @@ function requireEncodedData(
  * `{ data: <base64-msgpack> }`). Used for owner-scoped reads the gateway
  * does not expose as GETs (account, open orders, withdrawal).
  */
+/** A decoded MessagePack integer equals `id` without rounding. */
+function wireU64Equals(value: unknown, id: bigint): boolean {
+  return (
+    value === id ||
+    (typeof value === "number" &&
+      Number.isSafeInteger(value) &&
+      BigInt(value) === id)
+  );
+}
+
 async function postInfoJson(
   transport: ExchangeHttpTransport,
   gatewayUrl: string,

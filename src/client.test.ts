@@ -2161,9 +2161,15 @@ describe("ExchangeClient queryWithdrawal via /info", () => {
 
   it("rejects an adjacent withdrawal record", async () => {
     answerWithWithdrawal(twoTo53);
-    await expect(client.queryWithdrawal(twoTo53 + 1n)).rejects.toThrow(
+    const read = client.queryWithdrawal(twoTo53 + 1n);
+    await expect(read).rejects.toThrow(
       "Withdrawal response id does not match the requested id",
     );
+    await expect(read).rejects.toMatchObject({
+      name: "GatewayReadError",
+      kind: "binding",
+      field: "withdrawal.id",
+    });
   });
 
   it("rejects a withdrawal record with a string id", async () => {
