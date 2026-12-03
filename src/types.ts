@@ -65,6 +65,8 @@ export const ActionType = {
   CancelClientOrders: 0x37,
   /** One cancel by client order ID: a `CancelClientOrders` of one. */
   CancelClientOrder: 0x37,
+  /** Amend 1 to {@link MAX_ORDERS_PER_BATCH} resting orders in place. */
+  AmendOrders: 0x38,
   /** Oracle-policy source observation relayed by the feeder. */
   SubmitOracleObservation: 0x2d,
   /** Credit USDC to an account directly (custody key; refused on a chain

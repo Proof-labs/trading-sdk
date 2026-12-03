@@ -915,6 +915,16 @@ async fn account_v2_reads_the_v2_route_and_preserves_valuation() {
     let view = snapshot.account;
     assert_eq!(view.positions[0].valuation_price, Some(55));
     assert_eq!(view.positions[0].book_restricted, Some(true));
+    assert_eq!(view.orders.len(), 1);
+    assert_eq!(view.orders[0].order_id, 77);
+    assert_eq!(view.orders[0].market, 100);
+    assert_eq!(view.orders[0].price, 54);
+    assert_eq!(view.orders[0].remaining_quantity, 4);
+    assert_eq!(view.orders[0].original_quantity, Some(5));
+    assert_eq!(view.orders[0].filled_quantity, 1);
+    assert_eq!(view.orders[0].client_order_id, Some(770));
+    assert!(view.orders[0].post_only);
+    assert!(!view.orders[0].reduce_only);
     let calls = requests(&log);
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].0, format!("GET /v2/account/{MM}"));
@@ -1156,4 +1166,45 @@ async fn deposit_address_matches_conformance_fixture_and_rejects_malformed() {
     for (target, _) in requests(&log) {
         assert_eq!(target, expected_path);
     }
+}
+
+#[tokio::test]
+async fn markets_snapshot_decodes_conditional_impact_notional_and_checks_chain() {
+    let raw_fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../proof-trading-sdk/src/market_snapshot/gateway-v2-markets-snapshot.json"
+    ))
+    .unwrap();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(raw_fixture["data"].as_str().unwrap())
+        .unwrap();
+    let mut snapshot: proof_sdk_rs::MarketsSnapshotView =
+        proof_sdk_rs::query_v2::decode(&bytes).unwrap();
+    snapshot.markets[0].impact_notional = Some(10_000_000_000);
+    snapshot.markets[1].impact_notional = None;
+    let encoded = json!({
+        "data": base64::engine::general_purpose::STANDARD
+            .encode(proof_sdk_rs::query_v2::encode(&snapshot).unwrap())
+    });
+
+    let (info, log) = fixture(vec![(200, encoded.clone()), (200, encoded)]).await;
+    let decoded = info
+        .markets_snapshot("gateway-market-status-fixture")
+        .await
+        .unwrap();
+    assert_eq!(decoded.markets[0].impact_notional, Some(10_000_000_000));
+    assert_eq!(decoded.markets[1].impact_notional, None);
+
+    assert!(matches!(
+        info.markets_snapshot("wrong-network").await,
+        Err(Error::Decode(_))
+    ));
+    assert!(matches!(
+        info.markets_snapshot("").await,
+        Err(Error::InvalidInput(_))
+    ));
+    let targets: Vec<String> = requests(&log).into_iter().map(|r| r.0).collect();
+    assert_eq!(
+        targets,
+        ["GET /v2/markets-snapshot", "GET /v2/markets-snapshot"]
+    );
 }

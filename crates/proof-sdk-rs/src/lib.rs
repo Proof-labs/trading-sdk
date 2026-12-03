@@ -71,10 +71,10 @@ pub use address::Address;
 pub use error::{Error, Result};
 pub use event::{
     CancelReason, ConditionMet, ConditionNotMet, ConversionFallbackReason, Deposited, Event,
-    EventResolved, Fill, FundingSettled, MarketOrderProcessed, OrderAmended, OrderCancellation,
-    OrderCancelled, OrderPlaced, OrderPlacement, OrderRejected, OrdersCancelled, OrdersPlaced,
-    PlacementOutcome, PositionClosed, PositionTriggersInvalidated, PositionUpdated,
-    PredictionSettled, TriggerInvalidation, UnfilledReason,
+    EventResolved, Fill, FundingSettled, MarketOrderProcessed, OrderAmended, OrderAmendment,
+    OrderCancellation, OrderCancelled, OrderPlaced, OrderPlacement, OrderRejected, OrdersAmended,
+    OrdersCancelled, OrdersPlaced, PlacementOutcome, PositionClosed, PositionTriggersInvalidated,
+    PositionUpdated, PredictionSettled, TriggerInvalidation, UnfilledReason,
 };
 pub use exchange::{
     CloseOutcome, EngineError, ExchangeClient, Receipt, RefusalReason, SignedTx, Submitted,
@@ -98,7 +98,7 @@ pub use state::{
 };
 #[cfg(feature = "ws")]
 pub use ws::{
-    AccountAuth, FundingApplied, OraclePriceCertified, OraclePriceUncertified, OracleSnapshot,
+    AccountAuth, FundingApplied, MarketSnapshot, OraclePriceCertified, OraclePriceUncertified,
     Subscription, WsAccount, WsClient, WsConfig, WsMessage, WsReceiver, WsTrade,
 };
 
@@ -111,17 +111,20 @@ pub use proof_trading_sdk::gateway::{
     TxHash, VerdictDiagnostic, VerdictReason, VerdictStatus, ORACLE_DIAGNOSTIC_BITS,
     ORACLE_FAULT_BITS,
 };
+pub use proof_trading_sdk::market_snapshot::MarketsSnapshotView;
 pub use proof_trading_sdk::query::{AccountInfo, AccountView, PositionBrief, PositionSummary};
 pub use proof_trading_sdk::query_v2;
 pub use proof_trading_sdk::types::{
-    Action, AtomicBasketLeg, CancelClientOrders, CancelOrders, CancelReplaceOrder, CancelTarget,
-    ClientTriggerGroupId, ClientTriggerId, EventId, EventInfo, FundingRate, MarketConfig, MarketId,
-    Order, OrderEntry, OrderId, OrderKind, Outcome, PlaceOrder, PlaceOrders, Position,
-    PositionEpoch, Side, TimeInForce, TriggerLimb, TriggerSlippageBps, WithdrawalStatus,
+    Action, AmendEntry, AmendOrders, AtomicBasketLeg, CancelClientOrders, CancelOrders,
+    CancelReplaceOrder, CancelTarget, ClientTriggerGroupId, ClientTriggerId, EventId, EventInfo,
+    FundingRate, MarketConfig, MarketId, Order, OrderEntry, OrderId, OrderKind, Outcome,
+    PlaceOrder, PlaceOrders, Position, PositionEpoch, Side, TimeInForce, TriggerLimb,
+    TriggerSlippageBps, WithdrawalStatus,
 };
 
 /// Most orders one batch (`PlaceOrders`, `CancelOrders`,
-/// `CancelClientOrders`) carries; the wire refuses 0 or more than this.
+/// `CancelClientOrders`, `AmendOrders`) carries; the wire refuses 0 or more
+/// than this.
 pub const MAX_ORDERS_PER_BATCH: usize = proof_trading_sdk::types::MAX_LIST_ENTRIES;
 pub use proof_trading_sdk::ErrorKind;
 pub use proof_trading_sdk::{LocalSigner, Signer, SignerError};
