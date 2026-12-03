@@ -29,7 +29,11 @@ import {
   type AccountHistoryRow,
   type AccountRecoveryStatus,
 } from "./account-recovery.js";
-import { FeedSubscriptionError, GatewayHttpError } from "./errors.js";
+import {
+  FeedSubscriptionError,
+  GatewayHttpError,
+  GatewayReadError,
+} from "./errors.js";
 import {
   decodeCashFlowEvents,
   decodeHistoryPositionsPage,
@@ -1576,14 +1580,15 @@ export class ExchangeClient {
    * decode identically.
    */
   private async queryOwnerScoped(
-    info: Record<string, unknown>,
+    info: { type: string } & Record<string, unknown>,
     nodePath: string,
+    body: string = JSON.stringify(info),
   ): Promise<Record<string, unknown>> {
     return this.useGateway
-      ? postInfoJson(this.httpTransport, this.gatewayUrl, info, {
+      ? postInfoJson(this.httpTransport, this.gatewayUrl, body, {
           purpose: "account",
           priority: "urgent",
-          surface: `api_info_${String(info.type)}`,
+          surface: `api_info_${info.type}`,
         })
       : this.apiJson(`${this.apiUrl}${nodePath}`, "account");
   }
@@ -2101,18 +2106,38 @@ export class ExchangeClient {
     return openOrdersFromWasm(getWasm().decode_open_orders(bytes, owner));
   }
 
-  /** Fetch a withdrawal record by id. Returns `null` for unknown ids
-   *  (the engine encodes "not found" as msgpack `nil`, not HTTP 404). */
+  /** Fetch a withdrawal record by unsigned 64-bit id. Returns `null` when
+   *  the engine encodes "not found" as MessagePack `nil`. Rejects a record
+   *  whose id differs from the requested id. */
   async queryWithdrawal(id: bigint): Promise<WithdrawalRecord | null> {
+    if (typeof id !== "bigint" || id < 0n || id > U64_MAX) {
+      throw new RangeError("Withdrawal id must be an unsigned 64-bit bigint");
+    }
+    // Write the decimal digits directly: the gateway expects a JSON u64.
     const json = await this.queryOwnerScoped(
-      { type: "withdrawalStatus", withdrawalId: Number(id) },
+      { type: "withdrawalStatus" },
       `/v1/withdrawal/${id}`,
+      `{"type":"withdrawalStatus","withdrawalId":${id}}`,
     );
     const bytes = fromBase64(json.data as string);
-    const raw = (await this.strictDecode(bytes)) as unknown[] | null;
+    const raw = await this.strictDecode(bytes);
     if (raw === null) return null;
+    if (!Array.isArray(raw)) {
+      throw new GatewayReadError(
+        "malformed",
+        "withdrawal",
+        "Invalid withdrawal response",
+      );
+    }
+    if (!wireU64Equals(raw[0], id)) {
+      throw new GatewayReadError(
+        "binding",
+        "withdrawal.id",
+        "Withdrawal response id does not match the requested id",
+      );
+    }
     return {
-      id: BigInt(raw[0] as number | bigint),
+      id,
       owner: toBytes(raw[1]),
       amount: BigInt(raw[2] as number | bigint),
       solanaDestination: toBytes(raw[3]),
@@ -3113,10 +3138,20 @@ function requireEncodedData(
  * `{ data: <base64-msgpack> }`). Used for owner-scoped reads the gateway
  * does not expose as GETs (account, open orders, withdrawal).
  */
+/** A decoded MessagePack integer equals `id` without rounding. */
+function wireU64Equals(value: unknown, id: bigint): boolean {
+  return (
+    value === id ||
+    (typeof value === "number" &&
+      Number.isSafeInteger(value) &&
+      BigInt(value) === id)
+  );
+}
+
 async function postInfoJson(
   transport: ExchangeHttpTransport,
   gatewayUrl: string,
-  info: Record<string, unknown>,
+  body: string,
   context: ExchangeHttpRequestContext,
 ): Promise<Record<string, unknown>> {
   const res = await transport(
@@ -3124,7 +3159,7 @@ async function postInfoJson(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(info),
+      body,
     },
     context,
   );

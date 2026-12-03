@@ -31,6 +31,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `queryWithdrawal` sends the exact u64 withdrawal id, throws `RangeError`
+  for an id outside the u64 range, and rejects a record whose id differs
+  from the requested one as `GatewayReadError` kind `"binding"`.
 - Python order results reject malformed or out-of-range integer attributes,
   a non-string `unfilled` reason and non-string order lists as
   `OrderResultUnreadable`, preserving the executed transaction's hash for
