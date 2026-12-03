@@ -645,7 +645,12 @@ export class ExchangeClient {
       );
     }
     // Freeze caller-owned inputs before any await (wallet prompts may be long).
-    const snapshot = cloneSigningInput(action);
+    const snapshot = cloneSigningInput(
+      action,
+      action.type === "PlaceOrder" ||
+        action.type === "MarketOrder" ||
+        action.type === "PlaceOrders",
+    );
     const [chainId] = await Promise.all([this.resolveChainId(), initWasm()]);
     opts.signal?.throwIfAborted();
     if (revision !== this.signerRevision)
@@ -1380,6 +1385,7 @@ export class ExchangeClient {
   async placeOrder(
     params: Omit<PlaceOrder, "owner">,
   ): Promise<PlaceOrdersResult> {
+    params = cloneSigningInput(params, true);
     validateOrderTriggers(params);
     const owner = this.requireOwner();
     const tx = await this.submitTx({
@@ -1399,6 +1405,7 @@ export class ExchangeClient {
   async marketOrder(
     params: Omit<MarketOrder, "owner">,
   ): Promise<PlaceOrdersResult> {
+    params = cloneSigningInput(params, true);
     validateOrderTriggers(params);
     const owner = this.requireOwner();
     const tx = await this.submitTx({
@@ -1417,7 +1424,9 @@ export class ExchangeClient {
    * `$1`).
    */
   async buyNo(params: Omit<NoOrder, "side">): Promise<PlaceOrdersResult> {
-    return this.placeOrder(yesOrder({ ...params, side: Side.Buy }));
+    return this.placeOrder(
+      yesOrder({ ...cloneSigningInput(params, true), side: Side.Buy }),
+    );
   }
 
   /**
@@ -1426,7 +1435,9 @@ export class ExchangeClient {
    * `reduceOnly: true` to close without flipping. See {@link ExchangeClient.buyNo}.
    */
   async sellNo(params: Omit<NoOrder, "side">): Promise<PlaceOrdersResult> {
-    return this.placeOrder(yesOrder({ ...params, side: Side.Sell }));
+    return this.placeOrder(
+      yesOrder({ ...cloneSigningInput(params, true), side: Side.Sell }),
+    );
   }
 
   /** Cancel a resting order by its engine-assigned order ID: a batch of one,
@@ -3329,7 +3340,7 @@ function parseLeadingErrorCode(s: string): number | null {
 }
 
 /** Copy protocol inputs without structuredClone or cross-realm instanceof checks. */
-function cloneSigningInput<T>(value: T): T {
+function cloneSigningInput<T>(value: T, orderInput = false): T {
   if (
     ArrayBuffer.isView(value) &&
     Object.prototype.toString.call(value) === "[object Uint8Array]"
@@ -3337,10 +3348,40 @@ function cloneSigningInput<T>(value: T): T {
     const bytes = value as unknown as Uint8Array;
     return new Uint8Array(bytes) as T;
   }
-  if (Array.isArray(value)) return value.map(cloneSigningInput) as T;
+  if (Array.isArray(value)) {
+    return value.map((entry) => cloneSigningInput(entry, orderInput)) as T;
+  }
   if (value && typeof value === "object") {
+    if (orderInput) {
+      // Only own enumerable string fields survive the snapshot and builder
+      // spreads. Refuse anything they would silently leave behind.
+      const prototype = Object.getPrototypeOf(value);
+      if (
+        prototype !== null &&
+        (Object.getPrototypeOf(prototype) !== null ||
+          !Object.prototype.hasOwnProperty.call(prototype, "constructor"))
+      ) {
+        throw new TypeError("Order inputs must be plain records");
+      }
+      return Object.fromEntries(
+        Reflect.ownKeys(value).map((key) => {
+          const descriptor = Object.getOwnPropertyDescriptor(value, key);
+          if (
+            typeof key !== "string" ||
+            !descriptor?.enumerable ||
+            !("value" in descriptor)
+          ) {
+            throw new TypeError(`Cannot copy order field: ${String(key)}`);
+          }
+          return [key, cloneSigningInput(descriptor.value, true)];
+        }),
+      ) as T;
+    }
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, cloneSigningInput(v)]),
+      Object.entries(value).map(([k, v]) => [
+        k,
+        cloneSigningInput(v, orderInput),
+      ]),
     ) as T;
   }
   return value;
