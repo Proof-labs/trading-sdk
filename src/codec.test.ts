@@ -47,6 +47,26 @@ const encodeTx = (action: Action, seq: bigint) =>
   encodeSignedTx(action, seq, ZERO_PUBKEY, ZERO_SIG);
 const encodeTxV2 = encodeSignedTx;
 
+it("offline order encoding refuses a batch with an overridden map", () => {
+  const entry = { market: 3, side: Side.Sell, quantity: 1n, price: 10n };
+  const orders = [{ ...entry, postonly: true }];
+  Object.defineProperty(orders, "map", {
+    value: (convert: (value: typeof entry, index: number) => unknown) => [
+      convert(entry, 0),
+    ],
+  });
+  const action: Action = {
+    type: "PlaceOrders",
+    data: { owner: OWNER, orders },
+  };
+  const error = "Order inputs must use dense arrays";
+  expect(() =>
+    signAndEncode(UNBOUND_CHAIN_ID, action, 1n, new Uint8Array(32)),
+  ).toThrow(error);
+  expect(() => encodePayloadBytes(action)).toThrow(error);
+  expect(() => encodeTx(action, 1n)).toThrow(error);
+});
+
 // ---------------------------------------------------------------------------
 // V1 round-trip tests (legacy)
 // ---------------------------------------------------------------------------

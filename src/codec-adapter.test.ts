@@ -137,6 +137,31 @@ describe("codec-adapter order lists", () => {
     });
   });
 
+  it("rejects unsupported single-order fields", () => {
+    const owner = new Uint8Array(20);
+    const order = { owner, market: 1, quantity: 1n, side: Side.Buy };
+    const market = { ...order, maxSlippageBps: 50 };
+    const limit = { ...order, price: 10n, postonly: true };
+    expect(() => toWasmFields({ type: "MarketOrder", data: market })).toThrow(
+      "Unsupported MarketOrder field: maxSlippageBps",
+    );
+    expect(() => toWasmFields({ type: "PlaceOrder", data: limit })).toThrow(
+      "Unsupported PlaceOrder field: postonly",
+    );
+  });
+
+  it("rejects fields belonging to another order kind in a batch", () => {
+    const owner = new Uint8Array(20);
+    const limit = { market: 1, quantity: 1n, side: Side.Buy, price: 10n };
+    const market = { ...limit, kind: "market" as const };
+    expect(() =>
+      toWasmFields({
+        type: "PlaceOrders",
+        data: { owner, orders: [limit, market] },
+      }),
+    ).toThrow("Unsupported PlaceOrders.orders[1] field: price");
+  });
+
   it("reads a list of one market entry back as a MarketOrder", () => {
     const entry = {
       market: 3,
