@@ -492,9 +492,9 @@ WebSocket listener is on a separate port.
 
 ## Branches & PRs
 
-1. Branch off `dev`, named per the org policy at the top of this file
-   (`<type>/<slug>` or `W##-NN/<slug>`, led by `GH<issue>/` when the work closes
-   a GitHub issue, with `Closes #<issue>` in the PR body). PRs target `dev`.
+1. Link the work to a GitHub issue and branch off `dev` as
+   `GH<issue>/<type>/<slug>`, with `Closes #<issue>` or `Part of #<issue>` in the
+   PR body (`W##-NN/<slug>` is still accepted for now). PRs target `dev`.
 2. Keep each PR to a single logical change. Add a test with every behaviour
    change.
 3. Title each PR with a Conventional Commits prefix.
