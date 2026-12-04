@@ -24,3 +24,5 @@ AGENTS.md
 .github/copilot-instructions.md
 .github/workflows/decision-rows.yml
 .github/workflows/decision-from-comment.yml
+.claude/skills/org-pr-review/
+.claude/skills/unslop/
