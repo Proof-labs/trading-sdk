@@ -147,10 +147,9 @@ only ever advances by merging `dev` into it (see the release rule below).
 
 1. Branch off **`dev`** and open the PR **with `dev` as the base**. Never edit
    on `dev` or `main` directly, and never point a feature PR at `main`.
-2. Name the branch per the org policy at the top of this file: `<type>/<slug>`
-   or `W##-NN/<slug>`, led by `GH<issue>/` when the work closes a GitHub issue
-   (e.g. `GH98/fix/oracle-source-vectors`), with `Closes #<issue>` in the PR
-   body. The naming rule lives there, not here, so it cannot drift.
+2. Link the work to a GitHub issue and name the branch `GH<issue>/<type>/<slug>`
+   (e.g. `GH98/fix/oracle-source-vectors`), with `Closes #<issue>` or
+   `Part of #<issue>` in the PR body. `W##-NN/<slug>` is still accepted for now.
 3. Keep each PR to a single logical change, and add a test with every
    behaviour change.
 4. Title each PR with one Conventional Commits prefix.
