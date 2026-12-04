@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Create a stub row in the Proof decision register via the GitHub API.
 
+DISABLED since 2026-12-03: new register rows stopped (phase 1 of retiring the
+register). main() exits with a pointer to where decisions go now; the code
+below stays until phase 3 removes the decision machinery.
+
 Called by open-pr.sh when the author answers the decision prompt with a
 free-text description instead of existing DEC-N row ids. Needs no local
-ProofOfBrain checkout — everything happens through `gh api`.
+ProofOfBrain checkout, everything happens through `gh api`.
 
 Synced from Proof-labs/.github (templates/agent-config/.github/new-decision-row.py).
 
@@ -84,7 +88,17 @@ def gh(*args, stdin=None):
     return r.stdout
 
 
+RETIRED = (
+    "new-decision-row.py is disabled: new decision-register rows stopped on "
+    "2026-12-03 (phase 1 of retiring the register, Proof-labs/ProofOfBrain → "
+    "workflows/feature-workflow-on-github-issues.md, recommendation 11). Record a "
+    "product decision in the Feature's spec, in its Decisions section, and a "
+    "workflow agreement in its workflows/ note in ProofOfBrain."
+)
+
+
 def main():
+    sys.exit(RETIRED)
     desc = os.environ.get("DEC_DESC", "").strip()
     src = os.environ.get("DEC_SRC", "").strip() or "unspecified"
     ref = os.environ.get("DEC_REF", "dev").strip()
@@ -102,12 +116,12 @@ def main():
         f = json.loads(gh("api", f"repos/{REPO}/contents/{PATH}?ref={ref}"))
     except RuntimeError as e:
         sys.exit(
-            f"could not read the register at {REPO}:{PATH}@{ref} — "
+            f"could not read the register at {REPO}:{PATH}@{ref}, "
             f"is ProofOfBrain#330 merged yet? ({e})"
         )
     content = base64.b64decode(f["content"]).decode()
     if ANCHOR not in content:
-        sys.exit("register format changed: agenda anchor not found — add the row manually")
+        sys.exit("register format changed: agenda anchor not found, add the row manually")
 
     ids = [int(m) for m in re.findall(r"\|\s*DEC-(\d+)\s*\|", content)]
     # ids reserved by open register pull requests (branch convention add/dec-N-*)
@@ -124,7 +138,7 @@ def main():
     slug = re.sub(r"[^a-z0-9]+", "-", desc.lower())[:40].strip("-") or "new-decision"
     branch = f"add/dec-{n}-{slug}"
     stub_txt = (
-        f"**{desc}** (stub — refine decider and dependencies at the "
+        f"**{desc}** (stub, refine decider and dependencies at the "
         f"weekly decision moment)."
     )
     # Register v2 has Type + Priority columns; sniff the header so rows stay
@@ -153,7 +167,7 @@ def main():
     gh("api", f"repos/{REPO}/git/refs", "-f", f"ref=refs/heads/{branch}", "-f", f"sha={dev_sha}")
     payload = json.dumps(
         {
-            "message": f"docs(delivery): DEC-{n} stub — {desc[:60]}",
+            "message": f"docs(delivery): DEC-{n} stub, {desc[:60]}",
             "content": base64.b64encode(new_content.encode()).decode(),
             "sha": f["sha"],
             "branch": branch,
@@ -163,16 +177,16 @@ def main():
 
     url = gh(
         "pr", "create", "-R", REPO, "--base", "dev", "--head", branch,
-        "--title", f"docs(delivery): DEC-{n} stub — {desc[:50]}",
+        "--title", f"docs(delivery): DEC-{n} stub, {desc[:50]}",
         "--body",
         (
             f"Stub decision row auto-created from {src} via `open-pr.sh`.\n\n"
             f"> {desc}\n>\n> Type: {dtype} · Priority: {prio_cell}\n\n"
             "Refine the decider and dependencies at the weekly decision moment; "
             "the originating pull request can be reviewed but must not merge until this row is Decided.\n\n"
-            "**Task link:** No — decision-register stub\n\n"
+            "**Task link:** No, decision-register stub\n\n"
             "## Decisions\n\n"
-            "- [x] **No decision required** — this pull request registers a "
+            "- [x] **No decision required**, this pull request registers a "
             "decision; it does not decide it."
         ),
     ).strip().splitlines()[-1]

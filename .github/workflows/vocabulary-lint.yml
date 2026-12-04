@@ -1,6 +1,6 @@
 name: Vocabulary lint
 
-# Public-repository variant — synced as `vocabulary-lint.yml` into public
+# Public-repository variant, synced as `vocabulary-lint.yml` into public
 # Proof-labs repositories by Proof-labs/.github → scripts/sync-agent-config.sh.
 #
 # Enforces DEC-149 like the private stub, but self-contained: a public

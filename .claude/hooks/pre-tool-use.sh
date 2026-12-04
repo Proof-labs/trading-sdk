@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Proof-labs PreToolUse hook — two gates:
+# Proof-labs PreToolUse hook, two gates:
 #
 # 1. Edit/Write/NotebookEdit: blocks edits on disallowed branches.
 #    The branch name itself is the sentinel: if the current branch matches
-#    the Proof-labs naming convention (W##-NN/<slug> or <type>/<slug>,
-#    optionally led by GH<issue>/ for a branch that closes a GitHub issue),
+#    the Proof-labs naming convention (GH<issue>/<type>/<slug>, <type>/<slug>,
+#    or the retiring W##-NN/<slug>),
 #    editing is allowed. Otherwise the hook exits 2, which is a blocking
 #    error in Claude Code: stderr is shown back to the model and the tool
 #    call is refused.
 #
-#    Exempt: a call whose target path is outside the repository — the plan
+#    Exempt: a call whose target path is outside the repository, the plan
 #    file under ~/.claude/plans that plan mode writes. Plan mode on its own
 #    never lifts the gate for a path inside the repo.
 #
 # 2. Bash: blocks `git add` of any file at or over 1 MiB that is not
 #    tracked by Git LFS. Git itself resolves which files an add would stage
 #    (`git add --dry-run`), so directories, globs and bulk adds are covered.
-#    Large binary artifacts must not enter git history — the org ruleset
+#    Large binary artifacts must not enter git history, the org ruleset
 #    forbids force-pushing dev/main, so a merged blob is permanent. Use
 #    `git lfs track '<pattern>'` or external hosting. The org "No large
 #    binaries" CI check is the backstop for anything that slips past this
@@ -42,7 +42,7 @@ if [ -n "$input" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Gate 2 — no large binaries through `git add` (Bash).
+# Gate 2, no large binaries through `git add` (Bash).
 # ---------------------------------------------------------------------------
 if [ "$tool" = "Bash" ]; then
   command=$(jq -r '.tool_input.command // empty' <<<"$input" 2>/dev/null || true)
@@ -130,10 +130,10 @@ git add blocked: file(s) at or over 1 MiB must not be committed to a Proof repo.
 
 ${blocked}
 
-Blobs merged into dev or main are permanent — the org ruleset forbids
+Blobs merged into dev or main are permanent, the org ruleset forbids
 force-pushing there, so the payload would bloat every future clone forever.
 
-Fix — pick one:
+Fix, pick one:
   1. Git LFS (if the asset must live in the repo):
        git lfs track '<pattern>' && git add .gitattributes && git add <file>
   2. External hosting (CDN, release asset, storage bucket); reference it
@@ -149,7 +149,7 @@ EOF
 fi
 
 # ---------------------------------------------------------------------------
-# Gate 1 — branch sentinel for file-editing tools (unchanged).
+# Gate 1, branch sentinel for file-editing tools (unchanged).
 # ---------------------------------------------------------------------------
 # Plan-mode exception: plan mode is read-only apart from the plan file under
 # ~/.claude/plans, so a write there must not require a feature branch. The
@@ -165,7 +165,7 @@ if [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
     repo=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$cwd")
     case "$target" in
       /*) ;;
-      *) target="$cwd/$target" ;;   # relative — anchor it before comparing
+      *) target="$cwd/$target" ;;   # relative, anchor it before comparing
     esac
     # Decide containment by filesystem identity, not by string prefix: the
     # target is canonicalised (symlinks, `..`), then its nearest existing
@@ -197,8 +197,8 @@ print("outside")
 PY
 )
     case "$where" in
-      outside) exit 0 ;;   # e.g. ~/.claude/plans/*.md — not ours to gate
-      *) ;;                # inside, or undecidable — subject to the branch rule below
+      outside) exit 0 ;;   # e.g. ~/.claude/plans/*.md, not ours to gate
+      *) ;;                # inside, or undecidable, subject to the branch rule below
     esac
   elif [ "$mode" = "plan" ]; then
     exit 0               # plan mode with no target path: nothing in the repo to gate
@@ -222,17 +222,16 @@ case "$rest" in
     ;;
   *)
     cat >&2 <<EOF
-Edit/Write blocked: branch '${branch:-<none>}' is not a Proof-labs ticket branch.
+Edit/Write blocked: branch '${branch:-<none>}' is not a Proof-labs work branch.
 
 Required naming:
-  ProofOfBrain card      : W##-NN/<short-kebab-slug>   e.g. W20-04/known-limitations
-  Linear ticket / ad-hoc : <type>/<slug>               type ∈ chore, feat, fix, docs, hotfix, infra, refactor
-  With a GitHub issue    : GH<issue>/<type>/<slug> or GH<issue>/W##-NN/<slug>   e.g. GH98/fix/oracle-source-vectors
+  Work on a GitHub issue : GH<issue>/<type>/<slug>    e.g. GH98/fix/oracle-source-vectors  (preferred)
+  No issue, small change : <type>/<slug>              type ∈ chore, feat, fix, docs, hotfix, infra, refactor
+  Board card (retiring)  : W##-NN/<slug>              still accepted for now
 
-To start: ask the user if this is a ProofOfBrain card (W##-NN), a Linear ticket, or ad-hoc, then:
-  git checkout -b W##-NN/<slug>     # ProofOfBrain card
-  git checkout -b <type>/<slug>     # Linear ticket or ad-hoc
-  (lead with GH<issue>/ if the work closes a GitHub issue, and put "Closes #<issue>" in the PR body)
+To start: ask the user "Which GitHub issue is this work for?", then:
+  git checkout -b GH<issue>/<type>/<slug>   # with an issue; put "Closes #<issue>" or "Part of #<issue>" in the PR body
+  git checkout -b <type>/<slug>             # no issue, small change
 
 Then re-try the edit. Writes to the plan file in plan mode are exempt from
 this check. If this is intentional ad-hoc exploration with no intent to
