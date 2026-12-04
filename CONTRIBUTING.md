@@ -50,13 +50,16 @@ without using "and," split it into separate PRs. (Distilled from
    repository and create a branch from `dev` named `GH<issue>/<type>/<slug>`
    (e.g. `GH98/fix/oracle-source-vectors`). `<type>` is one of `chore`, `feat`,
    `fix`, `docs`, `hotfix`, `infra`, `refactor`. The older `W##-NN/<slug>` form
-   is still accepted for now, but new branches lead with the issue.
+   is still accepted for now, but new branches lead with the issue. Routine work
+   such as a CI fix may skip the issue when opening one would cost more than the
+   change: name the branch `<type>/<slug>` and say "No issue, small change" in
+   the pull request.
 2. Make your change with tests, and run the relevant build + test suite.
 3. Keep the public API stable where you can; call out any breaking change clearly in the
    PR description.
 4. Open a PR against `dev` with a short summary of **what** changed and **why**, and
-   `Closes #<issue>` (or `Part of #<issue>`) for the issue it belongs to. `main`
-   only advances by merging `dev`.
+   `Closes #<issue>` (or `Part of #<issue>`) for the issue it belongs to, or
+   "No issue, small change". `main` only advances by merging `dev`.
 
 ## Public API & versioning
 
