@@ -62,8 +62,8 @@ author can act on. Context is built once and shared by every pass.
      rounds (`gh pr view <n> --json title,body,baseRefName,headRefOid,files,statusCheckRollup,reviews,comments`).
    - **`diff.patch`**, and the full text of every touched file at the head.
    - **`cited.md`:** every `file:line` the diff or the document cites, copied from the
-     commit it names with a few lines either side. Add every cited `DEC-N` row with its
-     status (`Proof-labs/ProofOfBrain` → `delivery/decision-register.md`), every cited
+     commit it names with a few lines either side. Add the Feature's spec the PR
+     implements (`Proof-labs/ProofOfBrain`), every cited
      issue or PR with its state and milestone, and, for code, the callers and callees
      of changed symbols and the upstream definitions of cross-repository types at the
      pinned revision.
@@ -75,7 +75,7 @@ author can act on. Context is built once and shared by every pass.
    - Then one narrow pass per area as separate parallel agents:
      - C1–C6;
      - claims against code (R7, and R5 for code);
-     - decisions, the register and gaps (R9, R11);
+     - the spec and gaps (R9, R11);
      - downstream and duplication (R4, R8);
      - tests and security (R6, R10), for code only;
      - every `X` rule in `REVIEW.md`, and every rule in this kind's Review depth row

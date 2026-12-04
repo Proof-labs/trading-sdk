@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
 # Open a pull request with the queue discipline built in: the GitHub issue,
-# why, and the end-of-work decision scan.
+# why, and the end-of-work spec check.
 #
 # Synced from Proof-labs/.github (templates/agent-config/.github/open-pr.sh).
 # Interactive by default. Every queue-discipline answer can also be given as a
-# flag, and when no terminal is available the decision answer MUST come from a
+# flag, and when no terminal is available the spec answer MUST come from a
 # flag, the script FAILS CLOSED instead of silently opening a ready PR with
-# "No decision required".
+# "Follows spec: yes".
 #
 # Usage:
 #   bash .github/open-pr.sh [--base <branch>] [--title <text>]
 #                           [--issue "<#N | Closes #N | Part of #N>" | --small-change]
 #                           [--why <text>]
-#                           [--no-decision
-#                            | --decision "DEC-1 DEC-2"
+#                           [--follows-spec
+#                            | --spec-change "<#N | URL>"
 #                            | --draft]
 #
 # A bare --issue reference becomes "Part of #N" (it never closes the issue
 # unless you say so). On a GH<issue>/ branch the issue defaults to that number.
-# --new-decision is disabled: new register rows stopped on 2026-12-03 (phase 1
-# of retiring the register); a product decision goes in the Feature's spec, a
-# workflow agreement in its workflows/ note in ProofOfBrain.
+# --spec-change names the ProofOfBrain pull request that amends the spec, when
+# the code proved the spec wrong; a bare #N means Proof-labs/ProofOfBrain#N.
+# Decisions are made in the Feature's spec, so this script asks no decision
+# question and cites no register rows (--decision and --new-decision are retired).
 #
-# Queue discipline (CLAUDE.md → Decision Routing & Review-Queue Discipline):
-#   - pending decisions allow review but block merge until Decided;
+# Queue discipline (AGENTS.md → Pull-request queue discipline):
 #   - only an explicit --draft selects draft status.
 #
 # One-time convenience alias:
@@ -44,7 +44,7 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 
 usage() {
-  sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
 }
 
 # ── args ──
@@ -53,10 +53,10 @@ title=""
 issue=""
 small_change=0
 why=""
-decrows=""
-newdec=""
-no_decision=0
+spec_change=""
+follows_spec=0
 draft_flag=""
+retired_flag=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --base) base="${2:-}"; shift 2 ;;
@@ -65,9 +65,9 @@ while [ "$#" -gt 0 ]; do
     --issue|--task) issue="${2:-}"; shift 2 ;;
     --small-change) small_change=1; shift ;;
     --why) why="${2:-}"; shift 2 ;;
-    --no-decision) no_decision=1; shift ;;
-    --decision) decrows="${2:-}"; shift 2 ;;
-    --new-decision) newdec="${2:-}"; shift 2 ;;
+    --follows-spec|--no-decision) follows_spec=1; shift ;;
+    --spec-change) spec_change="${2:-}"; shift 2 ;;
+    --decision|--new-decision) retired_flag="$1"; shift 2 ;;
     --type|--priority) shift 2 ;;   # belonged to --new-decision; ignored
     --draft) draft_flag="--draft"; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -95,37 +95,33 @@ trim() {
   printf '%s' "$s"
 }
 
-# ── terminal detection: decision answers must never default silently ──
+# ── terminal detection: spec answers must never default silently ──
 have_tty=0
 if { : < /dev/tty; } 2>/dev/null; then
   have_tty=1
 fi
 
-retired_decision() {
-  cat >&2 <<'EOF'
-New decision-register rows stopped on 2026-12-03 (phase 1 of retiring the
-register, Proof-labs/ProofOfBrain → workflows/feature-workflow-on-github-issues.md,
-recommendation 11). Record the decision instead:
-  - a product decision: in the Feature's spec, in its Decisions section,
-    approved with the spec pull request;
-  - a workflow agreement: in its workflows/ note in ProofOfBrain.
-Cite only rows that already exist (--decision "DEC-1 DEC-2").
+if [ -n "$retired_flag" ]; then
+  cat >&2 <<EOF
+$retired_flag is retired: decisions are made and approved in the Feature's spec
+in Proof-labs/ProofOfBrain (its Decisions section), a workflow agreement in its
+workflows/ note, and the decision register no longer gates a merge. Declare
+the spec check instead:
+  --follows-spec                      the change does what its spec says (or has no spec)
+  --spec-change "#N"                  Proof-labs/ProofOfBrain#N amends the spec
 EOF
   exit 1
-}
-if [ -n "$newdec" ]; then
-  retired_decision
 fi
 
-if [ "$have_tty" -eq 0 ] && [ "$no_decision" -eq 0 ] && [ -z "$decrows" ] \
+if [ "$have_tty" -eq 0 ] && [ "$follows_spec" -eq 0 ] && [ -z "$spec_change" ] \
    && [ -z "$draft_flag" ]; then
   cat >&2 <<'EOF'
-Error: no terminal available and no decision answer given, refusing to open
-a ready PR with an implicit "No decision required" (fail closed).
+Error: no terminal available and no spec answer given, refusing to open a
+ready PR with an implicit "Follows spec: yes" (fail closed).
 
-Non-interactive runs must state the decision scan's outcome explicitly:
-  --no-decision                       the work needs no decision
-  --decision "DEC-1 DEC-2"            cites existing register rows (review allowed; merge waits)
+Non-interactive runs must state the spec check's outcome explicitly:
+  --follows-spec                      the change does what its spec says (or has no spec)
+  --spec-change "#N"                  Proof-labs/ProofOfBrain#N amends the spec
   --draft                             park as draft, declare later
 EOF
   exit 1
@@ -202,44 +198,43 @@ if [ -z "$title" ] && [ "$have_tty" -eq 1 ]; then
 fi
 [ -z "$title" ] && title="$default_title"
 
-# ── decision scan ──
-if [ "$no_decision" -eq 0 ] && [ -z "$decrows" ] \
+# ── spec check ──
+if [ "$follows_spec" -eq 0 ] && [ -z "$spec_change" ] \
    && [ -z "$draft_flag" ] && [ "$have_tty" -eq 1 ]; then
   echo
-  echo "Does merging this PR require a product / economic / organisational decision?"
-  echo "  (a new policy, parameters, ownership, release authority, see"
-  echo "   Proof-labs/ProofOfBrain → delivery/decision-register.md)"
-  echo "  • press Enter for no"
-  echo "  • list existing register rows   e.g.  DEC-7 DEC-10"
-  echo "  • a NEW decision gets no register row any more: it goes in the Feature's spec"
-  ask "Decision" dec_answer
-  if [ -z "$dec_answer" ]; then
-    no_decision=1
-  elif printf '%s' "$dec_answer" | grep -Eq '^DEC-[0-9]+([ ,]+DEC-[0-9]+)*$'; then
-    decrows="$dec_answer"
+  echo "Does this change still do what its spec says?"
+  echo "  • press Enter for yes (also for work with no spec: a Task, a Bug or a small change)"
+  echo "  • or give the ProofOfBrain pull request that amends the spec   e.g.  #1140"
+  ask "Spec change" spec_answer
+  if [ -z "$spec_answer" ]; then
+    follows_spec=1
   else
-    retired_decision
+    spec_change="$spec_answer"
   fi
 fi
 
-decision_line=""
-if [ -n "$decrows" ]; then
-  if ! printf '%s' "$decrows" | grep -Eq '^DEC-[0-9]+([ ,]+DEC-[0-9]+)*$'; then
-    echo "Error: --decision expects register row ids like \"DEC-7 DEC-10\" (got: $decrows)." >&2
-    exit 1
-  fi
-  decision_line="- [x] **Needs authority**, register rows: $decrows, **merge blocked** until they are Decided"
-  echo "✓ Needs authority ($decrows), review is allowed; merge waits for decisions."
-elif [ "$no_decision" -eq 1 ]; then
-  decision_line="- [x] **No decision required**: routine work, reviewable on its merits"
-  echo "✓ No decision required."
+spec_line=""
+if [ -n "$spec_change" ]; then
+  case "$spec_change" in
+    https://github.com/Proof-labs/ProofOfBrain/pull/[0-9]*|Proof-labs/ProofOfBrain\#[0-9]*) ;;
+    \#[0-9]*|[0-9]*) spec_change="Proof-labs/ProofOfBrain#${spec_change#\#}" ;;
+    *)
+      echo "Error: --spec-change expects the ProofOfBrain pull request that amends the spec, as #N, Proof-labs/ProofOfBrain#N or its URL (got: $spec_change)." >&2
+      exit 1
+      ;;
+  esac
+  spec_line="- [x] **Spec change: #N**: $spec_change amends the spec"
+  echo "✓ Spec change: $spec_change"
+elif [ "$follows_spec" -eq 1 ]; then
+  spec_line="- [x] **Follows spec: yes**"
+  echo "✓ Follows spec: yes."
 else
   # --draft with no declaration: park now, declare before marking ready.
-  decision_line="- [ ] draft parked, run the decision scan and check a lane before marking ready"
-  echo "✓ Parking as DRAFT, declare the decision scan before marking ready."
+  spec_line="- [ ] draft parked, tick a Spec lane before marking ready"
+  echo "✓ Parking as DRAFT, declare the spec check before marking ready."
 fi
 
-body="$(printf '## Why\n\n%s\n\n## Issue\n\n%s\n\n## Decisions\n\n%s\n\n<!-- Opened via .github/open-pr.sh, edit to add a summary / test plan. -->\n' "$why" "$issue_line" "$decision_line")"
+body="$(printf '## Why\n\n%s\n\n## Issue\n\n%s\n\n## Spec\n\n%s\n\n<!-- Opened via .github/open-pr.sh, edit to add a summary / test plan. -->\n' "$why" "$issue_line" "$spec_line")"
 
 # Push first so `gh pr create` never falls into its own interactive push prompt.
 echo "Pushing ${branch}…"
