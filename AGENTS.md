@@ -1,106 +1,187 @@
 # Proof-labs working agreement (any AI agent)
 
-Tool-agnostic agent instructions, synced from `Proof-labs/.github` (`templates/agent-config/AGENTS.md`). Read by Aider, Codex CLI, Continue, Cursor (newer), and any agent that follows the AGENTS.md convention. Claude Code reads `CLAUDE.md` separately but the policy is identical.
+Tool-agnostic agent instructions, synced from `Proof-labs/.github` (`templates/agent-config/AGENTS.md`). Read by Aider, Codex CLI, Continue, Cursor (newer), and any agent that follows the AGENTS.md convention. Claude Code reads it through `CLAUDE.md`, which imports this file, so this is the only copy of the policy.
 
-<!-- ===== org-policy (synced — do not edit by hand) ===== -->
+<!-- ===== org-policy (synced, do not edit by hand) ===== -->
 
 ## Branching policy (hard-enforced where possible)
 
 Before any code edit:
 
-1. Ask the user what this work is: a **ProofOfBrain board card** (`W##-NN`, e.g. `W20-04`), a **Linear ticket** (`BE-##`), or **ad-hoc**.
-2. Create a branch with the correct prefix. **If the work closes a GitHub issue, embed its number as the leading segment: `GH<issue>/…`** (e.g. `GH98/fix/oracle-source-vectors`), and put `Closes #<issue>` in the PR body.
-   - **ProofOfBrain card:** `W##-NN/<short-kebab-slug>` (e.g. `W20-04/known-limitations`); with a GitHub issue, `GH<issue>/W##-NN/<short-kebab-slug>`.
-   - **Linear ticket or ad-hoc:** `<type>/<slug>` where `<type>` ∈ `chore`, `feat`, `fix`, `docs`, `hotfix`, `infra`, `refactor`; with a GitHub issue, `GH<issue>/<type>/<slug>`. A Linear ticket rides a `<type>/` branch and is attached at PR time, not in the branch name.
-3. For a ProofOfBrain card, read the board card before editing: `Proof-labs/ProofOfBrain` → `delivery/boards/YYYY-Www.md` → `### W##-NN — <title>`.
+1. Ask the user: **"Which GitHub issue is this work for?"** Work runs through an issue: a Task or Bug, or a `Phase N:` sub-issue under a Feature's tracker issue (`Proof-labs/ProofOfBrain` → `workflows/feature-workflow-on-github-issues.md`). If the user already named one, don't ask again. If there is none, offer to open one; routine work such as a CI fix or an ops task may go without.
+2. Read the issue (`gh issue view <N> -R Proof-labs/<repo>`) before editing; for a Feature's sub-issue, also its tracker and the spec it links.
+3. Create a branch:
+   - **With an issue (preferred):** `GH<issue>/<type>/<slug>` (e.g. `GH98/fix/oracle-source-vectors`), where `<type>` ∈ `chore`, `feat`, `fix`, `docs`, `hotfix`, `infra`, `refactor`.
+   - **No issue, small change:** `<type>/<slug>`.
+   - `W##-NN/<slug>` board-card branches are still accepted until the register and board machinery retire, but no new board cards are made.
 4. Confirm scope with the user before editing.
 
-`main`, `dev`, `develop`, `master` are blocked for direct edits (org-wide ruleset).
+In Claude Code, the `PreToolUse` hook at `.claude/hooks/pre-tool-use.sh` rejects `Edit` / `Write` / `NotebookEdit` calls until the current branch matches the convention (writes to the plan file in plan mode are exempt). Don't try to bypass, fix the branch.
+
+`main`, `dev`, `develop`, `master` (any case) are blocked for direct edits (org-wide ruleset).
 
 ## Pull-request policy
 
-When you open a pull request, set the **Task link** in the PR body — optional, but ask by default:
+When you open a pull request, fill the **Issue** section of the PR body:
 
-1. If the user already named a ticket for this work (a ProofOfBrain card `W##-NN` or a Linear ticket `BE-##`), use it — don't ask again.
-2. Otherwise ask once: *"Is this part of a ProofOfBrain board card (`W##-NN`), a Linear ticket (`BE-##`), or free-styling for now?"*
-3. Fill the matching line in the template's **Task link** section (or mark "No — free-styling"). Free text is fine.
+1. `Closes #<issue>` when the PR finishes the issue, `Part of #<issue>` when it is one step of it (another repository: `Part of Proof-labs/<repo>#<issue>`, closed by hand after merge, because a cross-repository reference is not closed on merge). Use the issue from the branch name or the conversation; ask "which GitHub issue?" only if neither gives one.
+2. A PR stacked on another PR reuses that PR's issue.
+3. Tick **No issue, small change** only for routine work such as a CI fix or an ops task. It is counted as its own share, so don't use it for feature work.
 
-From the terminal you can use the helper `bash .github/open-pr.sh`, which asks the same question and then runs `gh pr create`. The `Board item / validate` workflow is **advisory only — it never blocks a merge**.
+Promotions (`dev` → `main`), back-merges, dependency bumps and reverts need nothing. From the terminal you can use the helper `bash .github/open-pr.sh`, which asks for the issue and then runs `gh pr create`. The `issue link` check is **advisory only and never blocks a merge**. Use `dev` as the integration branch; `develop` and `master` are blocked org-wide via ruleset.
 
 ## Linked GitHub issues and labels
 
-Work that closes a GitHub issue names it in both places: the branch leads with `GH<issue>/`
-and the PR body carries `Closes #<issue>` (see the branching and pull-request policy above).
+Work on a GitHub issue names it in both places: the branch leads with `GH<issue>/` and the
+PR body carries `Closes #<issue>` or `Part of #<issue>` (see the policies above).
 
 **A pull request inherits the labels of the issue it closes.** In particular, a PR that
 closes a `critical` issue is itself `critical`: the label records the change's blast radius,
 and the closing keyword in the PR body is the signal (`close[sd]` / `fix(es|ed)` /
 `resolve[sd]`, optional colon, comma lists, same-repo refs; cross-repo refs are ignored).
-Labels are additive and never removed; a GitHub API error fails the run rather than
-mislabeling silently. The org ships this as a copyable GitHub Actions workflow —
+Labels are additive: the workflow only adds them, and a label is removed only with the
+user's explicit authorisation. A GitHub API error fails the run rather than mislabeling
+silently. The org ships this as a copyable GitHub Actions workflow:
 `.github/workflows/label.yml` with `.github/scripts/label_rules.sh` and its self-test;
 `.github/label-rules.json` is an optional per-repo list of path-based label categories.
 `scripts/sync-agent-config.sh` in `Proof-labs/.github` distributes them.
 
+## Filing an issue — type, Kind, priority, release
+
+Whoever opens an issue sets its values, person or agent. The rules are in
+`Proof-labs/ProofOfBrain` → `workflows/issue-severity-and-priority.md`; in short:
+
+- **Type:** `Task`, `Bug` or `Feature`. A Feature is a tracker for work with an approved
+  spec (`workflows/feature-workflow-on-github-issues.md`); its Task sub-issues are titled
+  `Phase N: …`.
+- **Kind** (issue field): for a Task, `Refactor`, `Test`, `Chore` (documentation too),
+  `Infrastructure`, `Performance` or `Process Improvement`; for a Bug, `Bug` or `Incident`.
+  A Feature has no Kind.
+- **Priority** (issue field): every issue. For a Task or Feature, set it directly.
+- **A Bug only** also carries:
+  - **Severity** (issue field): anything that can lose, create, lock or misdirect money, or
+    opens a security hole, is **Critical**, with no lowering for DevNet, a small amount or
+    insider access. Otherwise Low = small user impact; Critical = broken, significant impact,
+    no work-around; High = broken, significant impact, with a work-around; Medium = the rest.
+  - **Likelihood** (issue field): High = normal use, or anyone can trigger it on purpose;
+    Medium = specific but realistic conditions; Low = rare conditions nobody controls.
+  - **Priority** = Severity × Likelihood from the grid in that note.
+  - **Environment** (issue field): where it was found — `DevNet` for now.
+  - **Milestone:** the launch phase it must be fixed by (`Private Alpha`, …); every
+    repository has the same milestone names.
+  - **Incident severity** (issue field, `P1` to `P4`) when its Kind is `Incident`, in place of
+    Severity and Likelihood. Its Priority is read from it: P1 Urgent, P2 High, P3 Medium, P4 Low.
+
+  State the reason for the Severity and Likelihood in one sentence in the issue body.
+- **Never set fake bug values on a Task or Feature.** A milestone is optional outside Bugs
+  and launch trackers.
+- **Parent:** the `Feature` issue it belongs to, as a sub-issue; a Private Alpha blocker that
+  belongs to no feature goes under `Proof-labs/ProofOfBrain#950` (Misc — Private Alpha).
+
+The code owner corrects the values on the issue if they disagree. The `critical`, `high`,
+`alpha-blocker` and `post-alpha` labels stay alongside the fields until the first release is
+cut from the milestone search; where a label and the fields disagree, the fields win, so
+correct or remove the label. The `issue triage` workflow labels an issue `needs-triage` and
+comments with exactly what is missing until its values are set.
+
 ## Pull-request queue discipline
 
-- **Draft means the author is not requesting review yet.** Authors choose draft independently of pending decisions.
+- **Draft means the author is not requesting review yet.** It doesn't mean the PR can't be reviewed, only that the author likely knows it is incomplete, so a review of a draft is advisory. When asked to review every PR that requests your review, treat drafts separately and leave them out.
 - **Pending decisions block merge, not review.** If merging requires a product, economic, organisational, or release decision, cite its `DEC-N` rows from `Proof-labs/ProofOfBrain` → `delivery/decision-register.md`. Review and discuss the proposal in the PR; the authorised decision owner records the outcome in the register. Do not merge until every cited row is Decided.
-- **Re-scan at PR time.** Re-read the full branch diff and fill the **Decisions** section: no decision required, routine engineering decisions made (with a real list), or decisions needing authority (with register rows). The PR-creation hook validates this declaration, not decision status. If no row exists, use `.github/new-decision-row.py` or `open-pr.sh --new-decision` to create a stub and link it.
+- **Re-scan at PR time.** Re-read the full branch diff and fill the **Decisions** section: no decision required, routine engineering decisions made (with a real list), or decisions needing authority (with register rows). The PR-creation hook validates this declaration, not decision status. New register rows stopped on 2026-12-03 (phase 1 of retiring the register): a product decision goes in the Feature's spec, in its *Decisions* section, and a workflow agreement in its `workflows/` note in ProofOfBrain. Cite only rows that already exist. `/dec`, `.github/new-decision-row.py` and `open-pr.sh --new-decision` are disabled.
 - **Merge check.** `Decision rows` fails for missing or undecided cited rows, an unreadable register, or a checked “Needs authority” declaration without rows. It does not change draft status. Require `decision-rows / validate` in branch protection for enforcement; after the register changes, re-run the check before merging.
 
-## Scope: one logical change per PR
+## Scope, commits and history
 
-Each PR does exactly one logical change — one concern, one Conventional Commits type
-(`feat` / `fix` / `refactor` / `style` / `chore` / `docs` / `test` / `perf`). Never bundle a
-feature with a fix, or a behaviour change with a structural one (refactor, rename,
-reformat, lint). If a request mixes concerns, make the change but split it into separate
-PRs by type, and tell the user which split you made and why. Full rule: `Proof-labs/.github`
-→ `CONTRIBUTING.md`.
+Avoid mixing concerns. If a feature needs a fix, the fix can be a separate PR in a stack;
+`gh stack` manages one (the official extension, `gh extension install github/gh-stack`).
+Bundling the fix into the same PR is also fine, but tell the user the trade-offs: a large
+PR takes longer to review, is harder to review by hand, and can block a large body of work.
+
+Use Conventional Commits: `feat`, `fix`, `refactor`, `style`, `chore`, `docs`, `test`, and
+`perf` or `opt` for optimisation work. The commits are a log of atomic changes to the code
+base, so every commit must compile.
+
+To update a branch, prefer a rebase when the changes are simple, and merge only when a
+rebase would take much longer. Avoid squash merges where possible, because they destroy the
+record of changes. If the commits are much smaller than they need to be, group them into
+logical changes with a local interactive rebase instead of a blanket squash. Full rule:
+`Proof-labs/.github` → `CONTRIBUTING.md`.
 
 ## Binary artifacts and large files (never commit)
 
-Never stage or commit any file **at or over 1 MiB** into a Proof repo — video, audio,
+Never stage or commit any file **at or over 1 MiB** into a Proof repo: video, audio,
 images, archives, design exports, model weights, datasets. Blobs that reach `dev` or
 `main` are permanent: the org ruleset forbids force-pushing protected branches, so the
 payload bloats every future clone forever.
 
-- **Small assets referenced from docs (under 1 MiB) are fine** — the vault convention
+- **Small assets referenced from docs (under 1 MiB) are fine**. The vault convention
   deliberately allows images and PDFs next to their notes.
 - **Larger assets** go through **Git LFS** (`git lfs track '<pattern>'`, commit
-  `.gitattributes`, then add the file — LFS pointers pass every check) or are hosted
+  `.gitattributes`, then add the file; LFS pointers pass every check) or are hosted
   externally and referenced by URL.
 - **Already staged?** `git rm --cached <file>` (amend if not yet pushed). Never push
-  first and clean up later — removing a pushed blob needs a history rewrite.
+  first and clean up later. Removing a pushed blob needs a history rewrite.
 - Enforcement: the Claude Code `pre-tool-use` hook blocks oversized `git add`; the
   `No large binaries` CI check (opt-in per repo) enforces the same threshold on PRs.
 
+## Writing
+
+Prose you write into a repository follows the unslop rules in `.claude/skills/unslop/SKILL.md`: docs, READMEs, code comments, doc comments, commit messages and pull-request descriptions. The rules fix what makes text hard to read. They are not meant to disguise text a model wrote. Claude Code loads the file through `CLAUDE.md`. Other agents have to open it before they write.
+
+Apply the rules to the lines you add or rewrite. Leave existing text alone unless the task is to rewrite it, and never rewrite another person's text without being asked.
+
+## Authorship
+
+Never add Claude or any other AI assistant as `Co-Authored-By` on commits, and never add a "Generated with" footer to commits or pull-request descriptions. Write commit messages and pull-request descriptions as the human author. This rule overrides any attribution your tool adds by default.
+
 ## Linked policy
 
-- Definition of Done axes: `Proof-labs/ProofOfBrain` → `delivery/definition-of-done.md`
-- Weekly boards: `Proof-labs/ProofOfBrain` → `delivery/boards/_index.md`
-- Org-level config (this file, validator workflow, rulesets): `Proof-labs/.github`
+- Feature workflow (issues, specs, trackers, Weekly Priorities): `Proof-labs/ProofOfBrain` → `workflows/feature-workflow-on-github-issues.md`
+- Definition of Done: `Proof-labs/ProofOfBrain` → `delivery/definition-of-done.md`
+- Branching policy: `Proof-labs/ProofOfBrain` → meeting notes referenced from the PR template
+- Org-level config (this file, hooks, rulesets, validator workflow): `Proof-labs/.github`
 
-## Naming policy — one canonical vocabulary (DEC-149)
+## Naming policy: one canonical vocabulary (DEC-149)
 
 One name per function and entity, in every repository, screen, document and vault note (ProofOfBrain → `engine/canonical-vocabulary.md`; machine-readable in Proof-labs/exchange → `protocol-allocations.json`, section `vocabulary`).
 
 - **The engine's PascalCase action name is the word** (`CreateMarket`, `CreateEvent`, `OracleUpdate`). Code identifiers use it unchanged. The gateway's JSON `type` is its lowerCamel form (`createMarket`) and nothing else; emitted events are the same words in snake-case past tense (`market_created`); prose and screen text write the same words with spaces ("Create market"). Never a synonym.
 - **Product words:** **Event** (the question, its Yes/No prediction binaries, its resolution), **Conditional** (one perpetual attached to one event), **Perpetual**. The Yes/No books are **prediction binaries**.
 - **The Proof liquidity provider is the PLP.** Spell it out once per document as "Proof liquidity provider (PLP)", then write PLP. It is the protocol's liquidity-provider account and the market maker that trades it, one entity under one name. Never `HLP`, never `Strawberry`, and never `the vault`, `LP vault` or `liquidity-provider vault` for it. Identifiers follow the same word (`PlpConfig`, `plp_absorbed`).
-- **Retired words** — do not write them in new code comments, screen strings, docs or notes: `impact market`, `impact family`, `event family`, `conditional market`, `event market`, `event binary`, `unwind`, `HLP`, `Strawberry`, `LP vault`, `liquidity-provider vault`. Legacy identifiers (`CreateImpactMarket`, `impact_market_id`, `ImpactMarketInfo`) have left the wire and survive only in stored history; never add a new use, and gloss them as "the legacy event-plus-conditional record" where a reader needs it.
+- **Retired words**: do not write them in new code comments, screen strings, docs or notes: `impact market`, `impact family`, `event family`, `conditional market`, `event market`, `event binary`, `unwind`, `HLP`, `Strawberry`, `LP vault`, `liquidity-provider vault`. Legacy identifiers (`CreateImpactMarket`, `impact_market_id`, `ImpactMarketInfo`) have left the wire and survive only in stored history; never add a new use, and gloss them as "the legacy event-plus-conditional record" where a reader needs it.
 - **Names being renamed (hard cutover, no aliases):** the branch outcome events `conditional_settled` / `conditional_voided` become `condition_met` / `condition_not_met` ("Condition met" / "Condition not met"; "Void" stays the whole-event outcome); the gateway JSON types `order` / `cancel` / `cancelReplace` become `placeOrder` / `cancelOrder` / `cancelReplaceOrder`; the gateway WebSocket frame types `account_event`, `order_update`, `position_update`, `trigger_update`, `margin_update` become lowerCamel. Write only the new names in new code; a line that must keep an old name (decoding stored history) carries the comment `vocabulary-lint: allow`.
 - **Naming something new:** name it after the entity it acts on, check the manifest for the name first, and add the derived forms in the same pull request. The `Vocabulary lint` check warns on retired words and on renamed names; it becomes blocking per repository once that repository is clean.
 
-## Network policy — gateway only (client-facing code)
+## Architecture: read the map before crossing a repository
 
-All client traffic — SDKs, frontends, bots, scripts — goes through the **API gateway**. The CometBFT RPC (`:26657`) and the node REST API (`:8080` / `:1317`) are internal upstreams the gateway fronts; they are **never** client targets and may be firewalled off in production.
+This repository is one of about twenty. The cross-repository map is `Proof-labs/ProofOfBrain` → `engine/repository-architecture-map.md` (branch `dev`): what each repository owns, the data flow, every shared contract and where it is edited, current version pins, and the cross-repository rules.
 
-- **Through the SDK, never hand-rolled HTTP.** The gateway is the *network* boundary; the Proof SDK (`@proof-labs/trading-sdk`, source of truth `Proof-labs/trading-sdk`) is the *client* boundary. Application code — frontends, bots, scripts, services — calls the SDK for every gateway interaction; it never hand-rolls `POST /exchange` bodies, signing, nonces / sequence numbers, or wire codecs against the gateway. If the SDK lacks a method for a gateway route, add the SDK method first, then consume it — same pattern as the gateway rule below. Exceptions: the SDK's own transport internals, and contract tests that deliberately pin the raw route / request shape (e.g. proof-integration scenarios).
-- **Default to the gateway.** A direct-to-node path may exist only as an explicit, non-default opt-out (e.g. `useGateway: false`) for in-cluster tools (market-makers, PLP, oracle feeder, test harness) — never the public default, never documented for external callers.
+- **Read it before any change that touches another repository's contract**: `proof-wire`, `protocol-allocations.json`, read-model encoding, event names, the gateway API, the SDK, deploy pins. Read it with `gh api "repos/Proof-labs/ProofOfBrain/contents/engine/repository-architecture-map.md?ref=dev" -H "Accept: application/vnd.github.raw"`, or from a local ProofOfBrain checkout after `git fetch`.
+- **Edit a contract only in its owning repository** (the map's *Shared Contracts* table). Never copy a contract, a value list or a validation rule into a consumer.
+- **The code wins over the map.** Version pins drift; check the pin in the code before relying on it. If the map is wrong, say so in the pull request and fix the map in ProofOfBrain.
+
+## Network policy: gateway only (client-facing code)
+
+All client traffic from SDKs, frontends, bots and scripts goes through the **API gateway**. The CometBFT RPC (`:26657`) and the node REST API (`:8080` / `:1317`) are internal upstreams the gateway fronts; they are **never** client targets and may be firewalled off in production.
+
+- **Through the SDK, never hand-rolled HTTP.** The gateway is the *network* boundary; the Proof SDK (`@proof-labs/trading-sdk`, source of truth `Proof-labs/trading-sdk`) is the *client* boundary. Application code, frontends, bots, scripts, services, calls the SDK for every gateway interaction; it never hand-rolls `POST /exchange` bodies, signing, nonces / sequence numbers, or wire codecs against the gateway. If the SDK lacks a method for a gateway route, add the SDK method first, then consume it, same pattern as the gateway rule below. Exceptions: the SDK's own transport internals, and contract tests that deliberately pin the raw route / request shape (e.g. proof-integration scenarios).
+- **Default to the gateway.** A direct-to-node path may exist only as an explicit, non-default opt-out (e.g. `useGateway: false`) for in-cluster tools (market-makers, PLP, oracle feeder, test harness), never the public default, never documented for external callers.
 - **Never hardcode or default to** node ports (`:26657`, `:8080`, `:1317`), raw CometBFT methods (`/status`, `/block`, `/tx?hash=`, `broadcast_tx_*`), or a node mode (`apiMode: 'node'`). Use the gateway surface: `POST /exchange`, `POST /info`, `GET /v1/*`, `/v1/tx/{hash}`, `/v1/status`, `/ws`.
-- **If the gateway doesn't serve a read you need, add the gateway route first**, then consume it — do not reach past the gateway to the node.
+- **If the gateway doesn't serve a read you need, add the gateway route first**, then consume it. Do not reach past the gateway to the node.
 - Scope: client-facing code only. Does **not** apply to the gateway itself or to node / infra repos, which legitimately talk to the node.
+
+## Streaming policy: live feed, snapshot, history
+
+Client state has three sources, each with one job. Keep them separate.
+
+- **`/ws` carries live chain events only.** Nothing from the indexer: no history row keys, cursors, or event-name rewrites on live frames. Frames carry the block `height`.
+- **State on connect and on every reconnect comes from one HTTP snapshot stamped with block height H.** After it, apply only live events with a height above H. No backfill, history-status polling or deduplication in clients.
+- **Past events come from `/v1/history/*`**, exactly as the indexer serves them.
+- **A subscriber that falls behind is disconnected**, so it reconnects and takes a fresh snapshot. Never drop its frames silently.
+- **Account channels are private in every environment**: an `accountEvents` subscription needs the owner's signature or an API key. Market channels (`trades`, `orderbook`) are public.
+- **Guaranteed delivery** (nothing lost while offline, push notifications, an inbox) is not a gateway or SDK concern. It needs a decision first, and then its own service.
+- **If a fix seems to need any of the above crossed, stop and raise it as a question.** A review finding such as "events can be missed on reconnect" is answered by this pattern, not by new machinery.
 
 <!-- ===== /org-policy ===== -->
 
