@@ -46,16 +46,22 @@ try {
   // Pack exactly what a registry consumer receives. `--ignore-scripts` avoids
   // rebuilding here: the caller must run the SDK build first, and npm-pack
   // omits anything outside package.json's published `files` allowlist.
-  const packOutput = run(
+  run(
     "npm",
-    ["pack", "--ignore-scripts", "--json", "--pack-destination", packDir],
+    [
+      "pack",
+      "--ignore-scripts",
+      "--loglevel=error",
+      "--pack-destination",
+      packDir,
+    ],
     root,
   );
-  const packed = JSON.parse(packOutput);
-  if (!Array.isArray(packed) || packed.length !== 1 || !packed[0].filename) {
-    throw new Error(`unexpected npm pack output: ${packOutput}`);
+  const packed = readdirSync(packDir);
+  if (packed.length !== 1 || !packed[0].endsWith(".tgz")) {
+    throw new Error(`unexpected npm pack files: ${packed.join(", ")}`);
   }
-  cpSync(join(packDir, packed[0].filename), join(outputDir, "proof-sdk.tgz"));
+  cpSync(join(packDir, packed[0]), join(outputDir, "proof-sdk.tgz"));
 
   writeFileSync(
     join(outputDir, "package.json"),

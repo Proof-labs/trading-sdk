@@ -52,6 +52,18 @@ generate-key → fund → place-order → cancel flow.
 npm install @proof-labs/trading-sdk
 ```
 
+To test an unreleased SDK in a consumer PR, pin an exact version of the
+preview package under the stable import name:
+
+```bash
+npm install --save-exact '@proof-labs/trading-sdk@npm:@proof-labs/trading-sdk-next@<exact-preview-version>'
+```
+
+List available versions with `npm view @proof-labs/trading-sdk-next versions`.
+Commit the updated lockfile and check that no peer or transitive dependency
+loads the stable SDK alongside the preview. The two copies have distinct
+runtime types. Replace the alias with the stable version when it ships.
+
 ## Connect to the devnet
 
 The SDK ships configured for the Proof devnet out of the box:
