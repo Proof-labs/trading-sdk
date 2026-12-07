@@ -8,7 +8,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
 
-pub const MAX_SIGNED_SUBMISSION_BYTES: usize = 4096;
+/// The gateway's default `/exchange` body cap, which fits any full order list.
+const GATEWAY_BODY_CAP: usize = 16_384;
+/// Largest signed tx whose `{"action":"<base64>"}` body fits the gateway's cap.
+pub const MAX_SIGNED_SUBMISSION_BYTES: usize =
+    (GATEWAY_BODY_CAP - r#"{"action":""}"#.len()) / 4 * 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SubmissionVerdict {
@@ -568,6 +572,40 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_worst_case_full_order_list_fits() {
+        use crate::types::{
+            Action, ClientTriggerId, EntryList, OrderEntry, OrderKind, PlaceOrders, Side,
+            TimeInForce, TriggerLimb, TriggerSlippageBps, MAX_LIST_ENTRIES,
+        };
+        let limb = TriggerLimb {
+            trigger_price: u64::MAX,
+            max_slippage_bps: TriggerSlippageBps(u32::MAX),
+            client_trigger_id: Some(ClientTriggerId(u64::MAX)),
+        };
+        let worst = OrderEntry {
+            market: u32::MAX,
+            side: Side::Sell,
+            quantity: u64::MAX,
+            kind: OrderKind::Limit {
+                price: u64::MAX,
+                time_in_force: TimeInForce::Fok,
+                post_only: true,
+            },
+            reduce_only: true,
+            client_order_id: Some(u64::MAX),
+            stop_loss: Some(limb.clone()),
+            take_profit: Some(limb),
+        };
+        let action = Action::PlaceOrders(PlaceOrders {
+            owner: [0xff; 20],
+            orders: EntryList::try_from(vec![worst; MAX_LIST_ENTRIES]).unwrap(),
+        });
+        let tx = crate::codec::encode_signed_tx(&action, u64::MAX, &[0xff; 32], &[0xff; 64])
+            .unwrap();
+        assert!(tx.len() <= MAX_SIGNED_SUBMISSION_BYTES, "{} bytes", tx.len());
     }
 
     #[test]

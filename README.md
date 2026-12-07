@@ -544,7 +544,7 @@ name; numeric IPv4 aliases that normalize to loopback are allowed), a
 1ms–60s total request deadline and a response cap no larger than 1MiB. Defaults
 are 10 seconds and 256KiB. Redirects, environment proxies and automatic retries
 are disabled. An optional API key is sent only in `X-Api-Key` and is redacted
-from diagnostics. Signed input is limited to 4096 bytes, fitting the gateway's
+from diagnostics. Signed input is limited to 12,276 bytes, fitting the gateway's
 default JSON body cap after base64 encoding. These are client resource bounds,
 not production admission policy.
 

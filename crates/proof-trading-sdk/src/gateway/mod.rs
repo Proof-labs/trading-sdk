@@ -44,8 +44,7 @@ use std::{
 };
 
 const MAX_RESPONSE_BYTES: usize = 1_048_576;
-// Fits below the gateway's default 8192-byte JSON body cap after base64 wrapping.
-const MAX_SIGNED_BYTES: usize = 4096;
+const MAX_SIGNED_BYTES: usize = crate::market_snapshot::MAX_SIGNED_SUBMISSION_BYTES;
 
 /// The gateway call a [`GatewayError`] came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
