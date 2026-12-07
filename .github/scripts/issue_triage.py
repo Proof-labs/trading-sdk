@@ -6,11 +6,13 @@ severity-and-priority.md and workflows/feature-workflow-on-github-issues.md):
 
 - every issue: a Type (`Task`, `Bug` or `Feature`);
 - a Bug: Severity, Likelihood, Priority (= Severity × Likelihood from the
-  grid), Environment, a milestone, and a Kind of `Bug` or `Incident`; an
+  grid), Environment, a milestone, and a Sub-type of `Bug` or `Incident`; an
   Incident also carries an Incident severity (P1 to P4);
-- a Task: a Priority, set directly, and a Kind of `Refactor`, `Test`,
-  `Chore`, `Infrastructure`, `Performance` or `Process Improvement`;
-- a Feature: a Priority, set directly; no Kind.
+- a Task: a Priority, set directly, and a Sub-type of `Enhancement`,
+  `Refactor`, `Test`, `Chore`, `Infrastructure`, `Performance` or `Process Improvement`;
+- a Feature: a Priority, set directly; no Sub-type.
+
+The Sub-type field was named Kind until it was renamed live; either name is read.
 
 Severity, Likelihood and Environment are bug fields, so a Task or Feature is
 never asked for them. A milestone is optional outside Bugs. The parent issue
@@ -46,8 +48,8 @@ BUG_FIELDS = ("Severity", "Likelihood", "Priority", "Environment")
 # An Incident's Priority is read from its Incident severity.
 INCIDENT_PRIORITY = {"P1": "Urgent", "P2": "High", "P3": "Medium", "P4": "Low"}
 
-KINDS = {
-    "Task": ("Refactor", "Test", "Chore", "Infrastructure", "Performance",
+SUB_TYPES = {
+    "Task": ("Enhancement", "Refactor", "Test", "Chore", "Infrastructure", "Performance",
              "Process Improvement"),
     "Bug": ("Bug", "Incident"),
 }
@@ -81,12 +83,14 @@ def problems(issue_type, fields, milestone):
     milestone: milestone title or None
     """
     found = []
+    # The field was named Kind before it was renamed Sub-type; read either.
+    sub_type = fields.get("Sub-type", fields.get("Kind"))
     if issue_type is None:
         found.append("**Type**: `Bug`, `Feature` or `Task`.")
         return found
     if issue_type == "Bug":
         # An Incident's P1-P4 Incident severity replaces Severity and Likelihood.
-        incident = fields.get("Kind") == "Incident"
+        incident = sub_type == "Incident"
         required = (("Incident severity", "Priority", "Environment") if incident
                     else BUG_FIELDS)
         for name in required:
@@ -116,16 +120,17 @@ def problems(issue_type, fields, milestone):
             )
     elif not fields.get("Priority"):
         found.append(f"**Priority** (issue field), set directly for a {issue_type}.")
-    kinds = KINDS.get(issue_type)
-    kind = fields.get("Kind")
-    if kinds and not kind:
-        found.append(f"**Kind** (issue field): one of {_names(kinds)}.")
-    elif kind and not kinds:
-        found.append(f"**Kind** is `{kind}`, but a {issue_type} has no Kind: clear it.")
-    elif kind and kind not in kinds:
+    allowed = SUB_TYPES.get(issue_type)
+    if allowed and not sub_type:
+        found.append(f"**Sub-type** (issue field): one of {_names(allowed)}.")
+    elif sub_type and not allowed:
         found.append(
-            f"**Kind** is `{kind}`, which is not a {issue_type} Kind: "
-            f"use one of {_names(kinds)}."
+            f"**Sub-type** is `{sub_type}`, but a {issue_type} has no Sub-type: clear it."
+        )
+    elif sub_type and sub_type not in allowed:
+        found.append(
+            f"**Sub-type** is `{sub_type}`, which is not a {issue_type} Sub-type: "
+            f"use one of {_names(allowed)}."
         )
     return found
 
