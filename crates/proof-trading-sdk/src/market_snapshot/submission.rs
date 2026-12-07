@@ -603,9 +603,13 @@ mod tests {
             owner: [0xff; 20],
             orders: EntryList::try_from(vec![worst; MAX_LIST_ENTRIES]).unwrap(),
         });
-        let tx = crate::codec::encode_signed_tx(&action, u64::MAX, &[0xff; 32], &[0xff; 64])
-            .unwrap();
-        assert!(tx.len() <= MAX_SIGNED_SUBMISSION_BYTES, "{} bytes", tx.len());
+        let tx =
+            crate::codec::encode_signed_tx(&action, u64::MAX, &[0xff; 32], &[0xff; 64]).unwrap();
+        assert!(
+            tx.len() <= MAX_SIGNED_SUBMISSION_BYTES,
+            "{} bytes",
+            tx.len()
+        );
     }
 
     #[test]
