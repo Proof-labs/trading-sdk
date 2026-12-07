@@ -752,15 +752,28 @@ Porting a harness off the retired `OracleUpdate`, `OracleUpdateComposite`,
 `RunFundingTick` or `/testing` surfaces: see the
 [operator harness migration guide](docs/operator-harness-migration.md).
 
-The SDK's Squads-index payout helpers apply to legacy direct transfers from the
-Squads payout vault. In the planned hot-vault route, Squads authorizes admission
-to the withdrawal queue. The bridge program holds the USDC in its hot vault and
-pays the recipient. A finalized `Executed` Squads proposal for that request
-establishes queue admission. Each Paid voter must independently verify the
-finalized canonical Solana withdrawal record in state `Paid`; DevNet settlement
-requires three of four matching Proof votes. Refunds require finalized
-cancellation or exclusion evidence and their own Proof quorum. The legacy
-vote helpers do not encode that evidence.
+The SDK's Squads-index payout helpers are for legacy direct transfers from the
+Squads payout vault. Do not use `RecordWithdrawalPayout`, `VoteWithdrawalPaid`,
+or `VoteWithdrawalPayoutDead` for hot-vault withdrawals. This SDK does not
+provide the versioned terminal votes for the hot-vault route.
+
+On the planned hot-vault route, a finalized `Executed` Squads proposal
+establishes queue admission, not payment. The Solana bridge program pays the
+recipient from the hot vault. Each Paid voter must independently verify the finalized
+canonical Solana withdrawal record in state `Paid`. The DevNet plan calls for
+three matching votes from a roster of four bridge operators. The engine counts
+matching votes against the active operator receipt registry's threshold.
+
+The planned refund paths require different finalized Solana evidence:
+
+- An admitted withdrawal requires a finalized `Cancelled` withdrawal record.
+- A never-admitted withdrawal requires finalized exclusion after its request
+  deadline. The active hot authority records permanent exclusion at the same
+  canonical withdrawal address used for admission. Neither an absent record
+  nor an expired attempt proves exclusion.
+
+Proof refunds only after a quorum of bridge operators votes on the same
+finalized evidence. Neither refund path is available in this SDK.
 
 #### Governance actions (admin multisig)
 

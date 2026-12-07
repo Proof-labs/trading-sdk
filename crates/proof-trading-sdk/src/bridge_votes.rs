@@ -5,19 +5,18 @@
 //! distinct operators whose signature verifies against the named epoch's
 //! roster:
 //!
-//! - [`VoteWithdrawalPaid`] (0x30): settle a withdrawal `Paid` at the
+//! - [`VoteWithdrawalPaid`] (0x30): settle a legacy direct payout `Paid` at the
 //!   roster's threshold;
-//! - [`RecordWithdrawalPayout`] (0x31): record the Squads payout the
+//! - [`RecordWithdrawalPayout`] (0x31): record the legacy direct payout the
 //!   operator proposed, which fills the withdrawal's payout slot;
 //! - [`VoteDeposit`] (0x32): credit one observed deposit at the threshold;
 //! - [`VotePauseBridge`] (0x33): pause the bridge at the threshold;
-//! - [`VoteWithdrawalPayoutDead`] (0x34): clear a rejected payout's slot at
-//!   the threshold.
+//! - [`VoteWithdrawalPayoutDead`] (0x34): clear a rejected legacy direct payout's
+//!   slot at the threshold.
 //!
-//! The Squads-index payout messages above apply to legacy direct payouts.
-//! On the planned hot-vault route, Squads authorizes queue admission and
-//! the bridge program pays from the hot vault. A Paid vote for that route
-//! requires finalized bridge execution, which these helpers do not bind.
+//! Do not use the Squads-index payout messages for hot-vault withdrawals.
+//! The Squads transaction index cannot attest finalized bridge execution,
+//! cancellation, or exclusion.
 //!
 //! The signature is the message's authority, not the envelope's: any
 //! envelope signer may submit a signed message, and the engine verifies the
@@ -59,8 +58,7 @@ pub struct BridgeBinding {
     pub signed_at_ms: u64,
 }
 
-/// One recorded Squads payout of one withdrawal: what a payout record
-/// records and what the Paid and Dead votes attest.
+/// Identity of a legacy direct payout. Do not use it for a hot-vault withdrawal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PayoutIdentity {
     pub withdrawal_id: WithdrawalId,
@@ -273,6 +271,9 @@ fn sign(signer: &dyn Signer, message: &[u8]) -> Result<OperatorSignature, Signer
 /// Sign a legacy direct-payout `Paid` vote bound to a Squads index, over
 /// [`VoteWithdrawalPaid::vote_message`].
 ///
+/// Do not use this helper for a hot-vault withdrawal. It cannot attest
+/// finalized bridge execution.
+///
 /// # Errors
 ///
 /// [`SignerError`] if the signing backend fails.
@@ -288,9 +289,11 @@ pub fn sign_vote_withdrawal_paid(
     Ok(paid_vote(payout, binding, signature))
 }
 
-/// Sign one operator's record of the Squads payout it proposed, over
+/// Sign one operator's record of a proposed legacy direct payout, over
 /// [`RecordWithdrawalPayout::record_message`]. `binding.registry_epoch` is
 /// the epoch the proposal was made under.
+///
+/// Do not use this helper for a hot-vault withdrawal or its queue admission.
 ///
 /// # Errors
 ///
@@ -307,8 +310,11 @@ pub fn sign_record_withdrawal_payout(
     Ok(payout_record(payout, binding, signature))
 }
 
-/// Sign one operator's vote that a recorded payout was rejected, so its
-/// slot can be cleared, over [`VoteWithdrawalPayoutDead::vote_message`].
+/// Sign one operator's vote that a recorded legacy direct payout was rejected,
+/// over [`VoteWithdrawalPayoutDead::vote_message`]. A quorum clears the slot.
+///
+/// Do not use this helper for a hot-vault withdrawal. It cannot attest
+/// cancellation or exclusion.
 ///
 /// # Errors
 ///

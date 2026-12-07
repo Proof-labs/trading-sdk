@@ -565,7 +565,7 @@ def vote_withdrawal_paid_message(
     wire contract's ``VoteWithdrawalPaid::vote_message``. Every bridge
     message ends in the signed tail: ``deployment_id``, ``chain_id``,
     ``registry_epoch`` and ``signed_at_ms``, the Unix time in milliseconds
-    the operator signs at."""
+    the operator signs at. Do not use this helper for a hot-vault withdrawal."""
     return bridge_message_preimage(
         _payout_fields(
             "withdrawal_paid",
@@ -589,7 +589,10 @@ def vote_withdrawal_payout_dead_message(
     registry_epoch: int,
     signed_at_ms: int,
 ) -> bytes:
-    """The bytes an operator signs for a :class:`VoteWithdrawalPayoutDead`."""
+    """The bytes an operator signs for a :class:`VoteWithdrawalPayoutDead`.
+
+    Do not use this helper for a hot-vault withdrawal.
+    """
     return bridge_message_preimage(
         _payout_fields(
             "withdrawal_payout_dead",
@@ -613,7 +616,10 @@ def record_withdrawal_payout_message(
     registry_epoch: int,
     signed_at_ms: int,
 ) -> bytes:
-    """The bytes an operator signs for a :class:`RecordWithdrawalPayout`."""
+    """The bytes an operator signs for a :class:`RecordWithdrawalPayout`.
+
+    Do not use this helper for a hot-vault withdrawal or its queue admission.
+    """
     return bridge_message_preimage(
         _payout_fields(
             "payout_record",
@@ -770,8 +776,8 @@ class _PayoutMessage(Action):
 class VoteWithdrawalPaid(_PayoutMessage):
     """**Bridge operator only.** A legacy direct-payout ``Paid`` vote (0x30)
     bound to a Squads transaction index. The engine settles at the roster's
-    threshold. On the planned hot-vault route, Squads execution only admits
-    the request to the queue; this vote cannot attest finalized bridge execution.
+    threshold. Do not submit this vote for a hot-vault withdrawal. It cannot
+    attest finalized bridge execution.
     """
 
     ACTION_NAME = "VoteWithdrawalPaid"
@@ -783,7 +789,9 @@ class RecordWithdrawalPayout(_PayoutMessage):
     """**Bridge operator only.** One operator's signed record of the legacy
     direct payout it proposed in Squads for a pending withdrawal (0x31). The first
     record fills the withdrawal's payout slot; ``registry_epoch`` is the
-    epoch the proposal was made under. Any envelope signer may submit it."""
+    epoch the proposal was made under. Any envelope signer may submit it.
+    Do not submit this action for a hot-vault withdrawal or its queue admission.
+    """
 
     ACTION_NAME = "RecordWithdrawalPayout"
     MESSAGE_KIND = "payout_record"
@@ -793,7 +801,9 @@ class RecordWithdrawalPayout(_PayoutMessage):
 class VoteWithdrawalPayoutDead(_PayoutMessage):
     """**Bridge operator only.** One operator's vote that a recorded legacy
     direct payout was rejected on Squads (0x34); the roster threshold clears
-    the slot."""
+    the slot. Do not submit this vote for a hot-vault withdrawal. It cannot
+    attest cancellation or exclusion.
+    """
 
     ACTION_NAME = "VoteWithdrawalPayoutDead"
     MESSAGE_KIND = "withdrawal_payout_dead"
