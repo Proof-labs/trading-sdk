@@ -71,10 +71,6 @@ PRIORITY = {
 }
 
 
-def _names(values):
-    return ", ".join(f"`{v}`" for v in values)
-
-
 def problems(issue_type, fields, milestone):
     """What is missing or inconsistent, as sentences; empty when complete.
 
@@ -83,8 +79,10 @@ def problems(issue_type, fields, milestone):
     milestone: milestone title or None
     """
     found = []
-    # The field was named Kind before it was renamed Sub-type; read either.
-    sub_type = fields.get("Sub-type", fields.get("Kind"))
+    field_name = "Sub-type"
+    if "Sub-type" not in fields and "Kind" in fields:
+        field_name = "Kind"
+    sub_type = fields.get(field_name)
     if issue_type is None:
         found.append("**Type**: `Bug`, `Feature` or `Task`.")
         return found
@@ -122,15 +120,17 @@ def problems(issue_type, fields, milestone):
         found.append(f"**Priority** (issue field), set directly for a {issue_type}.")
     allowed = SUB_TYPES.get(issue_type)
     if allowed and not sub_type:
-        found.append(f"**Sub-type** (issue field): one of {_names(allowed)}.")
+        found.append(
+            f"**Sub-type** (formerly **Kind**): choose an available value for a {issue_type}."
+        )
     elif sub_type and not allowed:
         found.append(
-            f"**Sub-type** is `{sub_type}`, but a {issue_type} has no Sub-type: clear it."
+            f"**{field_name}** is `{sub_type}`, but a {issue_type} has no {field_name}: clear it."
         )
     elif sub_type and sub_type not in allowed:
         found.append(
-            f"**Sub-type** is `{sub_type}`, which is not a {issue_type} Sub-type: "
-            f"use one of {_names(allowed)}."
+            f"**{field_name}** is `{sub_type}`, which is not a {issue_type} {field_name}: "
+            f"choose an available value for a {issue_type}."
         )
     return found
 

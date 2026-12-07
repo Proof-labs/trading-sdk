@@ -21,18 +21,37 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/issue-triage.yml
+      - .github/scripts/issue_triage.py
+      - .github/scripts/issue_triage_test.py
 
 concurrency:
-  group: issue-triage-${{ github.event.issue.number || 'sweep' }}
+  group: issue-triage-${{ github.event_name == 'pull_request' && github.ref || github.event.issue.number || 'sweep' }}
   cancel-in-progress: false
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
+  test:
+    name: issue triage self-test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: python3 -B .github/scripts/issue_triage_test.py
+
   triage:
     name: issue triage
+    if: github.event_name != 'pull_request' && github.event.repository.has_issues
+    permissions:
+      contents: read
+      issues: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -40,7 +59,7 @@ jobs:
         with:
           persist-credentials: false
       - name: self-test
-        run: python3 .github/scripts/issue_triage_test.py
+        run: python3 -B .github/scripts/issue_triage_test.py
       - name: check
         env:
           GH_TOKEN: ${{ github.token }}

@@ -3,8 +3,10 @@
 
 import importlib.util
 from pathlib import Path
+import sys
 import unittest
 
+sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location(
     "issue_triage", Path(__file__).with_name("issue_triage.py"))
 triage = importlib.util.module_from_spec(spec)
@@ -61,6 +63,16 @@ class ProblemsTests(unittest.TestCase):
         fields = {"Kind": "Incident", "Incident severity": "P1",
                   "Priority": "Urgent", "Environment": "DevNet"}
         self.assertEqual(triage.problems("Bug", fields, "Private Alpha"), [])
+
+    def test_unset_sub_type_guidance_lists_both_field_names(self):
+        [found] = triage.problems("Task", {"Priority": "High"}, None)
+        self.assertIn("**Sub-type** (formerly **Kind**)", found)
+        self.assertNotIn("Enhancement", found)
+
+    def test_invalid_legacy_value_names_the_field_to_edit(self):
+        [found] = triage.problems("Task", {"Priority": "High", "Kind": "Incident"}, None)
+        self.assertIn("**Kind** is `Incident`", found)
+        self.assertNotIn("Sub-type", found)
 
     def test_an_incident_needs_its_severity(self):
         fields = {**BUG, "Sub-type": "Incident"}
