@@ -1,8 +1,8 @@
 name: issue triage
 
 # Checks that every issue carries the values its type needs: a Bug its DEC-278
-# values (Severity, Likelihood, Priority, Environment, milestone) and a Kind;
-# a Task a Priority and a Kind; a Feature a Priority. A missing value gets the
+# values (Severity, Likelihood, Priority, Environment, milestone) and a Sub-type;
+# a Task a Priority and a Sub-type; a Feature a Priority. A missing value gets the
 # `needs-triage` label and one comment naming exactly what to set; the label
 # comes off once the values are set.
 #

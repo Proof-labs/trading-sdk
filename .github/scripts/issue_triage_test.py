@@ -11,7 +11,7 @@ triage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(triage)
 
 BUG = {"Severity": "Low", "Likelihood": "Medium", "Priority": "Low",
-       "Environment": "DevNet", "Kind": "Bug"}
+       "Environment": "DevNet", "Sub-type": "Bug"}
 
 
 class ProblemsTests(unittest.TestCase):
@@ -26,15 +26,15 @@ class ProblemsTests(unittest.TestCase):
     def test_a_bare_bug_lists_every_bug_value(self):
         text = "\n".join(triage.problems("Bug", {}, None))
         for name in ("Severity", "Likelihood", "Priority", "Environment",
-                     "Milestone", "Kind"):
+                     "Milestone", "Sub-type"):
             self.assertIn(f"**{name}**", text)
 
-    def test_a_task_needs_only_priority_and_kind(self):
+    def test_a_task_needs_only_priority_and_sub_type(self):
         self.assertEqual(triage.problems(
-            "Task", {"Priority": "High", "Kind": "Chore"}, None), [])
+            "Task", {"Priority": "High", "Sub-type": "Chore"}, None), [])
         text = "\n".join(triage.problems("Task", {}, None))
         self.assertIn("**Priority**", text)
-        self.assertIn("**Kind**", text)
+        self.assertIn("**Sub-type**", text)
         for name in ("Severity", "Likelihood", "Environment", "Milestone"):
             self.assertNotIn(name, text)
 
@@ -43,26 +43,39 @@ class ProblemsTests(unittest.TestCase):
         [found] = triage.problems("Feature", {}, None)
         self.assertIn("**Priority**", found)
 
-    def test_a_kind_must_fit_the_type(self):
-        [found] = triage.problems("Task", {"Priority": "Low", "Kind": "Incident"}, None)
-        self.assertIn("not a Task Kind", found)
-        [found] = triage.problems("Feature", {"Priority": "Low", "Kind": "Chore"}, None)
-        self.assertIn("has no Kind", found)
+    def test_a_sub_type_must_fit_the_type(self):
+        [found] = triage.problems("Task", {"Priority": "Low", "Sub-type": "Incident"}, None)
+        self.assertIn("not a Task Sub-type", found)
+        [found] = triage.problems("Feature", {"Priority": "Low", "Sub-type": "Chore"}, None)
+        self.assertIn("has no Sub-type", found)
+
+    def test_enhancement_is_a_task_sub_type_only(self):
+        self.assertEqual(triage.problems(
+            "Task", {"Priority": "Low", "Sub-type": "Enhancement"}, None), [])
+        [found] = triage.problems("Bug", {**BUG, "Sub-type": "Enhancement"}, "Private Alpha")
+        self.assertIn("not a Bug Sub-type", found)
+
+    def test_the_old_field_name_kind_is_still_read(self):
+        self.assertEqual(triage.problems(
+            "Task", {"Priority": "High", "Kind": "Chore"}, None), [])
+        fields = {"Kind": "Incident", "Incident severity": "P1",
+                  "Priority": "Urgent", "Environment": "DevNet"}
+        self.assertEqual(triage.problems("Bug", fields, "Private Alpha"), [])
 
     def test_an_incident_needs_its_severity(self):
-        fields = {**BUG, "Kind": "Incident"}
+        fields = {**BUG, "Sub-type": "Incident"}
         [found] = triage.problems("Bug", fields, "Private Alpha")
         self.assertIn("**Incident severity**", found)
         fields["Incident severity"] = "P4"
         self.assertEqual(triage.problems("Bug", fields, "Private Alpha"), [])
 
     def test_an_incident_needs_no_severity_or_likelihood(self):
-        fields = {"Kind": "Incident", "Incident severity": "P1",
+        fields = {"Sub-type": "Incident", "Incident severity": "P1",
                   "Priority": "Urgent", "Environment": "DevNet"}
         self.assertEqual(triage.problems("Bug", fields, "Private Alpha"), [])
 
     def test_an_incident_priority_is_read_from_its_severity(self):
-        fields = {"Kind": "Incident", "Incident severity": "P3",
+        fields = {"Sub-type": "Incident", "Incident severity": "P3",
                   "Priority": "Urgent", "Environment": "DevNet"}
         [found] = triage.problems("Bug", fields, "Private Alpha")
         self.assertIn("Incident severity P3 gives **Medium**", found)

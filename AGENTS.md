@@ -46,7 +46,7 @@ silently. The org ships this as a copyable GitHub Actions workflow:
 `.github/label-rules.json` is an optional per-repo list of path-based label categories.
 `scripts/sync-agent-config.sh` in `Proof-labs/.github` distributes them.
 
-## Filing an issue — type, Kind, priority, release
+## Filing an issue — type, Sub-type, priority, release
 
 Whoever opens an issue sets its values, person or agent. The rules are in
 `Proof-labs/ProofOfBrain` → `workflows/issue-severity-and-priority.md`; in short:
@@ -54,9 +54,10 @@ Whoever opens an issue sets its values, person or agent. The rules are in
 - **Type:** `Task`, `Bug` or `Feature`. A Feature is a tracker for work with an approved
   spec (`workflows/feature-workflow-on-github-issues.md`); its Task sub-issues are titled
   `Phase N: …`.
-- **Kind** (issue field): for a Task, `Refactor`, `Test`, `Chore` (documentation too),
-  `Infrastructure`, `Performance` or `Process Improvement`; for a Bug, `Bug` or `Incident`.
-  A Feature has no Kind.
+- **Sub-type** (issue field, named Kind until it is renamed): for a Task, `Enhancement`
+  (a behaviour change below the Feature bar), `Refactor`, `Test`, `Chore` (documentation
+  too), `Infrastructure`, `Performance` or `Process Improvement`; for a Bug, `Bug` or
+  `Incident`. A Feature has no Sub-type.
 - **Priority** (issue field): every issue. For a Task or Feature, set it directly.
 - **A Bug only** also carries:
   - **Severity** (issue field): anything that can lose, create, lock or misdirect money, or
@@ -69,7 +70,7 @@ Whoever opens an issue sets its values, person or agent. The rules are in
   - **Environment** (issue field): where it was found — `DevNet` for now.
   - **Milestone:** the launch phase it must be fixed by (`Private Alpha`, …); every
     repository has the same milestone names.
-  - **Incident severity** (issue field, `P1` to `P4`) when its Kind is `Incident`, in place of
+  - **Incident severity** (issue field, `P1` to `P4`) when its Sub-type is `Incident`, in place of
     Severity and Likelihood. Its Priority is read from it: P1 Urgent, P2 High, P3 Medium, P4 Low.
 
   State the reason for the Severity and Likelihood in one sentence in the issue body.
