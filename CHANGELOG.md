@@ -40,6 +40,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   while keeping pre-change account maps readable without conflating unreported
   orders with an empty book (`AccountSnapshot::orders()` / `orders_available`
   in Rust, `orders_available` in Python).
+- **TypeScript:** `deriveEventLabel(event, { tickerOf, today })` derives an
+  event's short label, `SUB|PRED|DATE` (`BTC|>81.45K|OCT21`), from its
+  question, settlement time and oracle rule. It returns `{ ok: true, label }`,
+  or `{ ok: false, label, refusal }` where `label` is the question's own words
+  compressed and `refusal` says why there is no structured label (`Subject`,
+  `Predicate`, `Negation`, `Or`, `RangeOrder`). `checkEventQuestion(event,
+{ tickerOf })` checks a new event's question before it is proposed, also
+  refusing a question that differs from the event's oracle rule
+  (`RuleMismatch`, `RuleUnresolved`). `disambiguateEventLabels` appends
+  ` #{id}` to labels shared within a list; `eventLabelRefusalMessage` words a
+  refusal. TypeScript only, pure (no WASM); no wire change.
 
 ### Changed
 
