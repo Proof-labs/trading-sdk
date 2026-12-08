@@ -2120,11 +2120,15 @@ describe("ExchangeClient queryWithdrawal via /info", () => {
       const fetch = answerWithWithdrawal(responseId);
 
       await expect(client.queryWithdrawal(id)).resolves.toMatchObject({ id });
-      expect(fetch).toHaveBeenCalledExactlyOnceWith(`${gatewayUrl}/info`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: `{"type":"withdrawalStatus","withdrawalId":${id}}`,
-      });
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        `${gatewayUrl}/info`,
+        expect.objectContaining({
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: `{"type":"withdrawalStatus","withdrawalId":${id}}`,
+          signal: expect.any(AbortSignal),
+        }),
+      );
     },
   );
 
