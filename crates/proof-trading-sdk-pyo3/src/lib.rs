@@ -134,11 +134,8 @@ impl SigningHandle {
         fields: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyBytes>> {
         let message = bridge_message::from_py(fields)?;
-        let signature = self
-            .signer
-            .try_sign(&message.preimage())
-            .map_err(map_signer_err)?;
-        Ok(PyBytes::new(py, &signature))
+        let signature = message.sign(self.signer.as_ref()).map_err(map_signer_err)?;
+        Ok(PyBytes::new(py, signature.as_bytes()))
     }
 
     /// Redacted repr — never leak key material via `str()`/logging.

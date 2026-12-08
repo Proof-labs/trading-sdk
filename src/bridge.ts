@@ -15,6 +15,7 @@
  * signer may submit a signed message.
  */
 
+import type { ExternalSigner } from "./client.js";
 import { getWasm } from "./wasm-loader.js";
 import type {
   DepositLocator,
@@ -25,12 +26,17 @@ import type {
   VoteWithdrawalPayoutDead,
 } from "./types.js";
 
-/** Signs the exact preimage the core produced with the operator's registry
- *  key. May be asynchronous, so a key behind an HSM, KMS or remote signer
- *  (an `ExternalSigner.signRaw`) works unchanged. */
+/** Signs the bridge preimage with the bridge operator's registry key.
+ *  May be asynchronous, for example when a key is held by an HSM, KMS
+ *  or remote signer.
+ *  With a bare callback, the SDK checks only the signature length. Pass
+ *  the full `ExternalSigner` to also verify against its public key. */
 export type BridgeMessageSigner = (
   message: Uint8Array,
 ) => Uint8Array | Promise<Uint8Array>;
+
+/** A bare bridge signing callback or a signer that exposes its public key. */
+export type BridgeSigner = BridgeMessageSigner | ExternalSigner;
 
 /** What every bridge-operator message binds, its signed tail: the
  *  deployment and chain it cannot replay across, the registry epoch whose
@@ -56,12 +62,21 @@ export type SignedBridgeBinding = BridgeBinding;
 /** The binding, refused when a JavaScript caller leaves out its signing
  *  time: no default exists, since the wall clock runs ahead of block time. */
 function signedBinding(binding: BridgeBinding): SignedBridgeBinding {
-  if (typeof binding.signedAtMs !== "bigint") {
+  const fields = { ...binding };
+  if (typeof fields.signedAtMs !== "bigint") {
     throw new TypeError(
       "signedAtMs is required: pass the latest committed block's time",
     );
   }
-  return binding;
+  fields.deploymentId = snapshotBytes(fields.deploymentId);
+  fields.chainId = snapshotBytes(fields.chainId);
+  return fields;
+}
+
+// Keep the returned fields stable while an asynchronous signer runs. Let
+// the preimage encoder reject invalid runtime types rather than coercing them.
+function snapshotBytes(bytes: Uint8Array): Uint8Array {
+  return bytes instanceof Uint8Array ? new Uint8Array(bytes) : bytes;
 }
 
 /** Identity of a legacy direct payout. Do not use it for a hot-vault withdrawal. */
@@ -100,27 +115,57 @@ export function bridgeMessagePreimage(fields: BridgeMessageFields): Uint8Array {
 }
 
 async function sign(
-  signer: BridgeMessageSigner,
+  signer: BridgeSigner,
   fields: BridgeMessageFields,
 ): Promise<Uint8Array> {
-  const signature = await signer(bridgeMessagePreimage(fields));
+  const message = bridgeMessagePreimage(fields);
+  let publicKey: Uint8Array | undefined;
+  let signature: Uint8Array;
+  if ("publicKey" in signer && "signRaw" in signer) {
+    const key = signer.publicKey;
+    if (!(key instanceof Uint8Array) || key.length !== 32) {
+      throw new Error("External signer public key must be 32 bytes");
+    }
+    publicKey = new Uint8Array(key);
+    // Give the signer its own buffer so verification uses the original bytes.
+    signature = await signer.signRaw(message.slice());
+  } else {
+    signature = await signer(message);
+  }
   if (!(signature instanceof Uint8Array) || signature.length !== 64) {
     throw new Error(
       "bridge message signer must return exactly 64 signature bytes",
     );
   }
-  return signature;
+  // Copy before verification so the signer cannot later mutate the result.
+  const result = new Uint8Array(signature);
+  if (
+    publicKey &&
+    !getWasm().verify_raw_signature(publicKey, result, message)
+  ) {
+    throw new Error("External signer returned an invalid bridge signature");
+  }
+  return result;
+}
+
+function payoutFields(
+  payout: PayoutIdentity,
+  binding: BridgeBinding,
+): PayoutIdentity & SignedBridgeBinding {
+  const fields = { ...payout };
+  fields.vault = snapshotBytes(fields.vault);
+  return { ...fields, ...signedBinding(binding) };
 }
 
 /** Sign a legacy direct-payout `Paid` vote bound to a Squads transaction index.
  *  Do not use this helper for a hot-vault withdrawal. It cannot attest
  *  finalized bridge execution. */
 export async function signVoteWithdrawalPaid(
-  signer: BridgeMessageSigner,
+  signer: BridgeSigner,
   payout: PayoutIdentity,
   binding: BridgeBinding,
 ): Promise<VoteWithdrawalPaid> {
-  const fields = { ...payout, ...signedBinding(binding) };
+  const fields = payoutFields(payout, binding);
   return {
     ...fields,
     signature: await sign(signer, { ...fields, kind: "withdrawalPaid" }),
@@ -131,11 +176,11 @@ export async function signVoteWithdrawalPaid(
  *  Do not use this helper for a hot-vault withdrawal or its queue admission.
  *  `binding.registryEpoch` is the epoch the proposal was made under. */
 export async function signRecordWithdrawalPayout(
-  signer: BridgeMessageSigner,
+  signer: BridgeSigner,
   payout: PayoutIdentity,
   binding: BridgeBinding,
 ): Promise<RecordWithdrawalPayout> {
-  const fields = { ...payout, ...signedBinding(binding) };
+  const fields = payoutFields(payout, binding);
   return {
     ...fields,
     signature: await sign(signer, { ...fields, kind: "payoutRecord" }),
@@ -146,11 +191,11 @@ export async function signRecordWithdrawalPayout(
  *  so its slot can be cleared. Do not use this helper for a hot-vault withdrawal.
  *  It cannot attest cancellation or exclusion. */
 export async function signVoteWithdrawalPayoutDead(
-  signer: BridgeMessageSigner,
+  signer: BridgeSigner,
   payout: PayoutIdentity,
   binding: BridgeBinding,
 ): Promise<VoteWithdrawalPayoutDead> {
-  const fields = { ...payout, ...signedBinding(binding) };
+  const fields = payoutFields(payout, binding);
   return {
     ...fields,
     signature: await sign(signer, { ...fields, kind: "withdrawalPayoutDead" }),
@@ -159,14 +204,24 @@ export async function signVoteWithdrawalPayoutDead(
 
 /** Sign one operator's vote to credit one observed deposit. */
 export async function signVoteDeposit(
-  signer: BridgeMessageSigner,
+  signer: BridgeSigner,
   deposit: Omit<
     VoteDeposit,
     "deploymentId" | "chainId" | "registryEpoch" | "signedAtMs" | "signature"
   >,
   binding: BridgeBinding,
 ): Promise<VoteDeposit> {
-  const fields = { ...deposit, ...signedBinding(binding) };
+  const observation = { ...deposit };
+  observation.owner = snapshotBytes(observation.owner);
+  observation.solanaTxSig = snapshotBytes(observation.solanaTxSig);
+  const fields = { ...observation, ...signedBinding(binding) };
+  if (
+    fields.locator &&
+    typeof fields.locator === "object" &&
+    !Array.isArray(fields.locator)
+  ) {
+    fields.locator = { ...fields.locator };
+  }
   return {
     ...fields,
     signature: await sign(signer, { ...fields, kind: "deposit" }),
@@ -176,7 +231,7 @@ export async function signVoteDeposit(
 /** Sign one operator's vote to pause the bridge: the signed tail alone,
  *  its time included. */
 export async function signVotePauseBridge(
-  signer: BridgeMessageSigner,
+  signer: BridgeSigner,
   binding: BridgeBinding,
 ): Promise<VotePauseBridge> {
   const fields = signedBinding(binding);

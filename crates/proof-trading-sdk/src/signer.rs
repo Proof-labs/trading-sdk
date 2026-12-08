@@ -13,7 +13,24 @@
 //! The trait is intentionally **open**: downstream consumers implement it for
 //! their own custody backend against this crate.
 
-use ed25519_dalek::{Signer as _, SigningKey};
+use ed25519_dalek::{Signature, Signer as _, SigningKey, VerifyingKey};
+
+/// Strictly verify a detached Ed25519 signature on the exact message bytes.
+///
+/// Returns `false` for malformed keys or signatures, small-order points,
+/// non-canonical scalars, and signatures that do not match the key and message.
+pub fn verify_raw_signature(public_key: &[u8], signature: &[u8], message: &[u8]) -> bool {
+    let Ok(key_bytes) = <&[u8; 32]>::try_from(public_key) else {
+        return false;
+    };
+    let Ok(key) = VerifyingKey::from_bytes(key_bytes) else {
+        return false;
+    };
+    let Ok(signature) = Signature::from_slice(signature) else {
+        return false;
+    };
+    key.verify_strict(message, &signature).is_ok()
+}
 
 /// Failure from a signing backend.
 #[derive(Debug, derive_more::Display)]
@@ -124,6 +141,34 @@ mod tests {
 
     use super::*;
     use crate::crypto;
+
+    #[test]
+    fn raw_signature_checks_key_message_and_widths() {
+        let signer = LocalSigner::from_bytes(&[1; 32]);
+        let key = signer.public_key();
+        let message = b"bridge message";
+        let signature = signer.try_sign(message).unwrap();
+        assert!(verify_raw_signature(&key, &signature, message));
+        assert!(!verify_raw_signature(&key, &signature, b"another message"));
+        assert!(!verify_raw_signature(&key[..31], &signature, message));
+        assert!(!verify_raw_signature(&key, &signature[..63], message));
+    }
+
+    #[test]
+    fn raw_signature_rejects_small_order_keys_and_non_canonical_scalars() {
+        let signer = LocalSigner::from_bytes(&[1; 32]);
+        let message = b"bridge message";
+        let mut signature = signer.try_sign(message).unwrap();
+        let mut identity = [0; 32];
+        identity[0] = 1;
+        assert!(!verify_raw_signature(&identity, &signature, message));
+        signature[32..].fill(0xff);
+        assert!(!verify_raw_signature(
+            &signer.public_key(),
+            &signature,
+            message
+        ));
+    }
 
     #[test]
     fn local_signer_matches_dalek_and_verifies() {

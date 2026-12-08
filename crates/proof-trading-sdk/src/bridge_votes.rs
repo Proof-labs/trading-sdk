@@ -34,7 +34,7 @@ use crate::bridge::{
     DeploymentId, MicroUsdc, OperatorSignature, ProofOwner, RegistryEpoch, SolanaPubkey,
     TxSignature, WithdrawalId,
 };
-use crate::signer::{Signer, SignerError};
+use crate::signer::{verify_raw_signature, Signer, SignerError};
 use crate::types::{
     DepositLocator, RecordWithdrawalPayout, VoteDeposit, VotePauseBridge, VoteWithdrawalPaid,
     VoteWithdrawalPayoutDead,
@@ -126,6 +126,15 @@ impl BridgeMessage {
             }
             Self::PauseBridge { binding } => pause_vote(binding, UNSIGNED).vote_message(),
         }
+    }
+
+    /// Sign this message's canonical preimage and verify it against the signer's key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SignerError`] if signing fails or the signature does not verify.
+    pub fn sign(&self, signer: &dyn Signer) -> Result<OperatorSignature, SignerError> {
+        sign_preimage(signer, &self.preimage())
     }
 }
 
@@ -264,8 +273,15 @@ pub mod strict_bytes {
 /// signed.
 const UNSIGNED: OperatorSignature = OperatorSignature::new([0; 64]);
 
-fn sign(signer: &dyn Signer, message: &[u8]) -> Result<OperatorSignature, SignerError> {
-    signer.try_sign(message).map(OperatorSignature::new)
+fn sign_preimage(signer: &dyn Signer, message: &[u8]) -> Result<OperatorSignature, SignerError> {
+    let public_key = signer.public_key();
+    let signature = signer.try_sign(message)?;
+    if !verify_raw_signature(&public_key, &signature, message) {
+        return Err(SignerError::Backend(
+            "invalid bridge signature for the signer's public key".into(),
+        ));
+    }
+    Ok(OperatorSignature::new(signature))
 }
 
 /// Sign a legacy direct-payout `Paid` vote bound to a Squads index, over
@@ -276,16 +292,13 @@ fn sign(signer: &dyn Signer, message: &[u8]) -> Result<OperatorSignature, Signer
 ///
 /// # Errors
 ///
-/// [`SignerError`] if the signing backend fails.
+/// [`SignerError`] if the backend fails or returns a signature that does not verify.
 pub fn sign_vote_withdrawal_paid(
     signer: &dyn Signer,
     payout: PayoutIdentity,
     binding: BridgeBinding,
 ) -> Result<VoteWithdrawalPaid, SignerError> {
-    let signature = sign(
-        signer,
-        &BridgeMessage::WithdrawalPaid { payout, binding }.preimage(),
-    )?;
+    let signature = BridgeMessage::WithdrawalPaid { payout, binding }.sign(signer)?;
     Ok(paid_vote(payout, binding, signature))
 }
 
@@ -297,16 +310,13 @@ pub fn sign_vote_withdrawal_paid(
 ///
 /// # Errors
 ///
-/// [`SignerError`] if the signing backend fails.
+/// [`SignerError`] if the backend fails or returns a signature that does not verify.
 pub fn sign_record_withdrawal_payout(
     signer: &dyn Signer,
     payout: PayoutIdentity,
     binding: BridgeBinding,
 ) -> Result<RecordWithdrawalPayout, SignerError> {
-    let signature = sign(
-        signer,
-        &BridgeMessage::PayoutRecord { payout, binding }.preimage(),
-    )?;
+    let signature = BridgeMessage::PayoutRecord { payout, binding }.sign(signer)?;
     Ok(payout_record(payout, binding, signature))
 }
 
@@ -318,16 +328,13 @@ pub fn sign_record_withdrawal_payout(
 ///
 /// # Errors
 ///
-/// [`SignerError`] if the signing backend fails.
+/// [`SignerError`] if the backend fails or returns a signature that does not verify.
 pub fn sign_vote_withdrawal_payout_dead(
     signer: &dyn Signer,
     payout: PayoutIdentity,
     binding: BridgeBinding,
 ) -> Result<VoteWithdrawalPayoutDead, SignerError> {
-    let signature = sign(
-        signer,
-        &BridgeMessage::WithdrawalPayoutDead { payout, binding }.preimage(),
-    )?;
+    let signature = BridgeMessage::WithdrawalPayoutDead { payout, binding }.sign(signer)?;
     Ok(dead_vote(payout, binding, signature))
 }
 
@@ -337,16 +344,13 @@ pub fn sign_vote_withdrawal_payout_dead(
 ///
 /// # Errors
 ///
-/// [`SignerError`] if the signing backend fails.
+/// [`SignerError`] if the backend fails or returns a signature that does not verify.
 pub fn sign_vote_deposit(
     signer: &dyn Signer,
     deposit: DepositObservation,
     binding: BridgeBinding,
 ) -> Result<VoteDeposit, SignerError> {
-    let signature = sign(
-        signer,
-        &BridgeMessage::Deposit { deposit, binding }.preimage(),
-    )?;
+    let signature = BridgeMessage::Deposit { deposit, binding }.sign(signer)?;
     Ok(deposit_vote(deposit, binding, signature))
 }
 
@@ -356,12 +360,12 @@ pub fn sign_vote_deposit(
 ///
 /// # Errors
 ///
-/// [`SignerError`] if the signing backend fails.
+/// [`SignerError`] if the backend fails or returns a signature that does not verify.
 pub fn sign_vote_pause_bridge(
     signer: &dyn Signer,
     binding: BridgeBinding,
 ) -> Result<VotePauseBridge, SignerError> {
-    let signature = sign(signer, &BridgeMessage::PauseBridge { binding }.preimage())?;
+    let signature = BridgeMessage::PauseBridge { binding }.sign(signer)?;
     Ok(pause_vote(binding, signature))
 }
 
@@ -374,6 +378,26 @@ mod tests {
     use ed25519_dalek::Verifier as _;
 
     const DEPLOYMENT: [u8; 32] = [0xA1; 32];
+
+    #[test]
+    fn bridge_signing_rejects_a_backend_that_uses_another_key() {
+        struct WrongKeySigner;
+
+        impl Signer for WrongKeySigner {
+            fn public_key(&self) -> [u8; 32] {
+                LocalSigner::from_bytes(&[1; 32]).public_key()
+            }
+
+            fn try_sign(&self, message: &[u8]) -> Result<[u8; 64], SignerError> {
+                LocalSigner::from_bytes(&[2; 32]).try_sign(message)
+            }
+        }
+
+        assert!(matches!(
+            sign_vote_pause_bridge(&WrongKeySigner, binding(1)),
+            Err(SignerError::Backend(error)) if error.contains("invalid bridge signature")
+        ));
+    }
     const CHAIN: [u8; 32] = [0xC7; 32];
     const VAULT: [u8; 32] = [0xB2; 32];
     const DOMAIN: &[u8] = b"PROOF_BRIDGE_VOTE_V1";
@@ -434,6 +458,19 @@ mod tests {
                 &ed25519_dalek::Signature::from_bytes(signature.as_bytes()),
             )
             .is_ok()
+    }
+
+    #[test]
+    fn signing_a_bridge_message_uses_its_canonical_preimage() {
+        let seed = [0x42; 32];
+        let signer = LocalSigner::from_bytes(&seed);
+        let message = BridgeMessage::WithdrawalPaid {
+            payout: payout(777, 11),
+            binding: binding(3),
+        };
+        let signature = message.sign(&signer).expect("sign the bridge message");
+        assert!(verifies(seed, &payout_preimage(1, 777, 11, 3), &signature));
+        assert!(!verifies(seed, &payout_preimage(1, 778, 11, 3), &signature));
     }
 
     #[test]

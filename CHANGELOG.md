@@ -167,6 +167,12 @@ existing message changes its bytes. `GatewayReadError.kind` gains
 
 ### Fixed
 
+- **Bridge signing:** TypeScript bridge helpers accept an `ExternalSigner`
+  and strictly verify the returned signature against its public key. Bare
+  callbacks still get a length check only. Rust's `BridgeMessage::sign` and
+  Python bridge signing handles also verify against the signer's key. The shared
+  core function is `signer::verify_raw_signature`, exposed to TypeScript by
+  the WASM export `verify_raw_signature`.
 - **TypeScript:** shared legacy GET and `/info` reads use a five-second
   default fetch-and-body deadline and an 8 MiB JSON envelope limit. Configure
   `readOptions` on `ExchangeClient`, or pass options to `queryOrderbook` and
