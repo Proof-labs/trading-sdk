@@ -1,6 +1,4 @@
-// The event label's test vectors: every row of the two label tables in
-// ProofOfBrain `delivery/epics/event-short-name.md` (Resulting labels), with
-// today fixed at 2026-12-02 so the `'YY` suffix does not drift.
+// Every row of the spec's two "Resulting labels" tables.
 
 import { describe, it, expect } from "vitest";
 
@@ -23,8 +21,7 @@ const tickerOf = (market: number) => TICKERS[market];
 
 const ms = (iso: string) => BigInt(Date.parse(iso));
 
-/** DevNet on 2026-12-02: id, question, settlement, rule, attached
- *  underlyings, label (after rule 6 across the whole list). */
+/** id, question, settlement, rule, attached underlyings, label. */
 const DEVNET: [
   number,
   string,
@@ -581,7 +578,6 @@ describe("event label: the 42 DevNet events", () => {
   });
 });
 
-/** The entries the constructed table adds. */
 const WITH_ENTRIES: EventLabelTables = {
   subjects: [
     ...INITIAL_EVENT_LABEL_TABLES.subjects,
@@ -615,8 +611,7 @@ const WITH_ENTRIES: EventLabelTables = {
 
 type Expected = string | EventLabelRefusal["kind"];
 
-/** Question, settlement, label with the initial tables, label with the
- *  entries added. A refusal is its kind. */
+/** Question, settlement, initial tables, with entries; refusals as kinds. */
 const CONSTRUCTED: [string, string, Expected, Expected][] = [
   [
     "Will the Fed cut 25bp at the January 27, 2027 FOMC meeting?",

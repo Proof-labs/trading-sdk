@@ -1,22 +1,15 @@
 /**
- * The event label: a short `SUB|PRED|DATE` name derived from an event's
- * question, settlement time and oracle rule (`BTC|>81.45K|OCT21`). Nothing is
- * stored; every surface derives the same label from the same inputs.
+ * An event's `SUB|PRED|DATE` label (`BTC|>81.45K|OCT21`), derived from its
+ * question, settlement time and oracle rule. Spec: ProofOfBrain
+ * `delivery/epics/event-short-name.md`.
  *
- * Source of truth: ProofOfBrain `delivery/epics/event-short-name.md` (Label
- * rules and Tables). Pure TypeScript, no WASM: callers need not `await
- * ready()`. Threshold maths is exact decimal in bigint; formatting never
- * depends on the locale.
- *
- * Tables are append-only. A new subject, verb or object is added to
- * {@link INITIAL_EVENT_LABEL_TABLES} with its label added to the test
- * vectors; an entry is never changed or removed.
+ * Tables are append-only: add entries with their test vectors, never change
+ * or remove one.
  */
 
 import type { PriceComparison } from "./types.js";
 
-/** An event's oracle rule, as `EventInfo.oracleSource` carries it. A
- *  comparison of `"Unknown"` (the snapshot view's) counts as no rule. */
+/** `EventInfo.oracleSource`. An `"Unknown"` comparison counts as no rule. */
 export type EventLabelRule =
   | {
       kind: "MarketOracle";
@@ -31,50 +24,32 @@ export type EventLabelRule =
     }
   | { kind: "QuorumAttested" };
 
-/** The event fields the label reads. An `EventInfo` fits as is. */
 export interface EventLabelEvent {
   eventId: number;
   question: string;
-  /** Settlement time, epoch milliseconds (UTC). */
   settlementMs: bigint;
-  /** `undefined` / `null` means no oracle rule (`QuorumAttested`). */
   oracleSource?: EventLabelRule | null;
-  /** The first entry's underlying names the ticker of an
-   *  `UnderlyingPriceVsStrike` rule. */
+  /** The first entry's underlying is an `UnderlyingPriceVsStrike` rule's
+   *  market. */
   attachedConditionals?: readonly { underlyingMarket: number }[];
 }
 
 export interface EventLabelOptions {
-  /** The market's ticker (`MarketConfig.ticker`); `undefined` or `null`
-   *  when the market has none at runtime. */
   tickerOf: (market: number) => string | null | undefined;
-  /** Today. Only its UTC calendar date is read; it decides the `'YY`
-   *  suffix. */
+  /** Only its UTC date is read; it decides the `'YY` suffix. */
   today: Date;
 }
 
-/** Why an event has no structured label. */
 export type EventLabelRefusal =
-  /** The question does not start with `Will ` and a subject-table topic. */
   | { kind: "Subject" }
-  /** No comparison, range or verb-table entry follows the topic. */
   | { kind: "Predicate" }
-  /** The question holds a negation (`not`, `n't`, `never`, `no longer`,
-   *  `fail`). */
   | { kind: "Negation"; word: string }
-  /** A second condition: a second number joined by `or`, or by `and`
-   *  outside a range, or a second comparison after the first condition.
-   *  `word` is the joining word (`or`, `and`, `while`). */
+  /** A second condition; `word` joins it (`or`, `and`, `while`). */
   | { kind: "Or"; word: string }
-  /** A range whose first number is not below its second. */
   | { kind: "RangeOrder" }
-  /** {@link checkEventQuestion}: the event has an oracle rule whose ticker
-   *  cannot be resolved (no ticker for its market, no attached conditional,
-   *  or an `"Unknown"` comparison), so the question cannot be compared. */
+  /** {@link checkEventQuestion} only. */
   | { kind: "RuleUnresolved" }
-  /** {@link checkEventQuestion}: the question's subject, comparison or
-   *  number differs from the oracle rule's. `question` and `rule` are the
-   *  two values as the label writes them (`BTC`, `>=`, `84078.455`). */
+  /** {@link checkEventQuestion} only. */
   | {
       kind: "RuleMismatch";
       part: "subject" | "comparison" | "number";
@@ -82,24 +57,19 @@ export type EventLabelRefusal =
       rule: string;
     };
 
-/**
- * The derived label. `label` is always what a surface shows: the structured
- * label when `ok`, otherwise the question's own words compressed to at most
- * 32 characters plus ` · DATE` (or `EV{id}|DATE` when no words are left).
- * `refusal` says why the question has no structured label.
- */
+/** `label` is what a surface shows; when not `ok` it is the question's own
+ *  words, compressed. */
 export type EventLabelResult =
   | { ok: true; label: string }
   | { ok: false; label: string; refusal: EventLabelRefusal };
 
-/** The subject, verb and object tables. Entries are `[text, code]`. */
+/** Entries are `[text, code]`. */
 export interface EventLabelTables {
   subjects: readonly (readonly [string, string])[];
   verbs: readonly (readonly [string, string])[];
   objects: readonly (readonly [string, string])[];
 }
 
-/** The tables this SDK release ships. Append-only. */
 export const INITIAL_EVENT_LABEL_TABLES: EventLabelTables = {
   subjects: [
     ["BTC", "BTC"],
@@ -120,7 +90,6 @@ export const INITIAL_EVENT_LABEL_TABLES: EventLabelTables = {
   objects: [],
 };
 
-/** Derive the event's label with the tables this SDK release ships. */
 export function deriveEventLabel(
   event: EventLabelEvent,
   options: EventLabelOptions,
@@ -128,8 +97,7 @@ export function deriveEventLabel(
   return deriveEventLabelWithTables(INITIAL_EVENT_LABEL_TABLES, event, options);
 }
 
-/** {@link deriveEventLabel} with explicit tables. Not exported from the
- *  package: the shipped tables are the only ones a surface may use. */
+/** Not exported from the package. */
 export function deriveEventLabelWithTables(
   tables: EventLabelTables,
   event: EventLabelEvent,
@@ -159,13 +127,8 @@ export function deriveEventLabelWithTables(
   };
 }
 
-/**
- * Check a new event's question before it is proposed (WebAdmin). Refuses a
- * question with no structured label and, when the event has an oracle rule,
- * a question that is not a comparison whose subject, comparison and number
- * equal the rule's market ticker, comparison and threshold. Events already
- * on chain are labelled by {@link deriveEventLabel} without this check.
- */
+/** WebAdmin's check before proposing: a structured label and, with an
+ *  oracle rule, a question whose subject, comparison and number equal it. */
 export function checkEventQuestion(
   event: EventLabelEvent,
   options: Pick<EventLabelOptions, "tickerOf">,
@@ -177,8 +140,7 @@ export function checkEventQuestion(
   );
 }
 
-/** {@link checkEventQuestion} with explicit tables. Not exported from the
- *  package. */
+/** Not exported from the package. */
 export function checkEventQuestionWithTables(
   tables: EventLabelTables,
   event: EventLabelEvent,
@@ -195,10 +157,7 @@ export function checkEventQuestionWithTables(
   return mismatch ? refuse(mismatch) : { ok: true };
 }
 
-/**
- * Append ` #{id}` to every label that more than one entry of the
- * same list shares. Returns the labels in input order.
- */
+/** Appends ` #{id}` to every label the list shares. */
 export function disambiguateEventLabels(
   entries: readonly { eventId: number; label: string }[],
 ): string[] {
@@ -211,7 +170,6 @@ export function disambiguateEventLabels(
   );
 }
 
-/** A sentence for `refusal`, for a form that refuses the question. */
 export function eventLabelRefusalMessage(refusal: EventLabelRefusal): string {
   switch (refusal.kind) {
     case "Subject":
@@ -230,11 +188,6 @@ export function eventLabelRefusalMessage(refusal: EventLabelRefusal): string {
       return `the question's ${refusal.part} (${refusal.question}) differs from the oracle rule's (${refusal.rule})`;
   }
 }
-
-// ---------------------------------------------------------------------------
-// Rule resolution. An UnderlyingPriceVsStrike rule names no market: it takes
-// the first attached conditional's underlying. A rule whose ticker cannot be
-// resolved counts as no rule.
 
 interface ResolvedRule {
   ticker: string;
@@ -279,8 +232,6 @@ function ruleMismatch(
     return mismatch("comparison", SYMBOLS[q.comparison.comparison], ruleSymbol);
   }
   const { n, s } = q.comparison.value;
-  // The question's number in micro-USDC, exactly; more than 6 decimals
-  // cannot equal a micro-USDC strike, and a rate is not a price.
   if (
     q.comparison.isRate ||
     s > 6 ||
@@ -291,9 +242,6 @@ function ruleMismatch(
   return null;
 }
 
-// ---------------------------------------------------------------------------
-// Question grammar: "Will " TOPIC " " PREDICATE REST "?"
-
 const SYMBOLS: Record<PriceComparison, string> = {
   GreaterThan: ">",
   GreaterThanOrEqual: ">=",
@@ -301,8 +249,7 @@ const SYMBOLS: Record<PriceComparison, string> = {
   LessThanOrEqual: "<=",
 };
 
-/** Comparison phrases before a number. `be`/`close` phrases follow the
- *  topic; the others follow a verb. Longest first within each kind. */
+/** After `be`/`close`; longest first. */
 const COMPARISON_PHRASES: readonly (readonly [string, PriceComparison])[] = [
   ["at or above", "GreaterThanOrEqual"],
   ["at or below", "LessThanOrEqual"],
@@ -310,6 +257,7 @@ const COMPARISON_PHRASES: readonly (readonly [string, PriceComparison])[] = [
   ["below", "LessThan"],
 ];
 
+/** After a verb. */
 const VERB_COMPARISONS: readonly (readonly [string, PriceComparison])[] = [
   ["more than", "GreaterThan"],
   ["less than", "LessThan"],
@@ -317,7 +265,6 @@ const VERB_COMPARISONS: readonly (readonly [string, PriceComparison])[] = [
   ["at most", "LessThanOrEqual"],
 ];
 
-/** Every comparison phrase, longest first, mapped to its comparison. */
 const ALL_COMPARISONS = new Map<string, PriceComparison>(
   [...COMPARISON_PHRASES, ...VERB_COMPARISONS].sort(
     (a, b) => b[0].length - a[0].length,
@@ -331,7 +278,6 @@ const NEGATION = /\b(not|never|no longer|fail(?:s|ed|ing)?)\b|n't\b/;
 interface ParsedQuestion {
   sub: string;
   pred: string;
-  /** Set when the predicate is `be`/`close` + comparison + number. */
   comparison?: { comparison: PriceComparison; value: Dec; isRate: boolean };
 }
 
@@ -342,7 +288,6 @@ function parseQuestion(
   tables: EventLabelTables,
   question: string,
 ): Parse<ParsedQuestion> {
-  // Typographic apostrophes (`won’t`) match as `'`.
   const text = question
     .toLowerCase()
     .replace(/[\u2018\u2019\u02bc]/g, "'")
@@ -358,11 +303,8 @@ function parseQuestion(
 
   const p = afterWill.slice(subject.length).trimStart();
   const sub = subject.code;
-  // A number the grammar cannot read whole (`1e5`, `$80_000`) would be
-  // dropped from the label, so the question has no structured label.
   if (unreadableNumber(p)) return refuse({ kind: "Predicate" });
 
-  // be/close + comparison + number.
   const cmp = TOPIC_COMPARISON.exec(p);
   if (cmp) {
     const comparison = ALL_COMPARISONS.get(cmp[1])!;
@@ -376,7 +318,6 @@ function parseQuestion(
     });
   }
 
-  // be/close + range.
   const range = TOPIC_RANGE.exec(p);
   if (range) {
     const r = rangeFromMatch(range, 1);
@@ -386,8 +327,6 @@ function parseQuestion(
     return ok({ sub, pred: r.value });
   }
 
-  // Verb, then a range, a comparison and number, or an object and the
-  // first number that carries a unit.
   const verb = longestMatch(tables.verbs, p);
   if (!verb) return refuse({ kind: "Predicate" });
   const rest = p.slice(verb.length).trimStart();
@@ -428,8 +367,7 @@ function refuse(refusal: EventLabelRefusal): Parse<never> {
   return { ok: false, refusal };
 }
 
-/** Whether `text` has a word starting with a digit (or `$` and a digit)
- *  that is not a whole number, a time or an ordinal day. */
+/** A numeric word that does not parse whole (`1e5`, `$80_000`, `.5%`). */
 function unreadableNumber(text: string): boolean {
   for (const raw of text.split(" ")) {
     const word = raw.replace(/^\(/, "").replace(/[?,.;:!)]+$/, "");
@@ -443,7 +381,6 @@ function unreadableNumber(text: string): boolean {
   return false;
 }
 
-/** Longest table entry that `text` starts with, ending on a word boundary. */
 function longestMatch(
   table: readonly (readonly [string, string])[],
   text: string,
@@ -459,11 +396,9 @@ function longestMatch(
   return best;
 }
 
-/** A second number joined by `or`, or by `and` outside a range. */
+/** Any comparison phrase after the first condition, or any number after
+ *  `or`/`and` other than a bare day or year. */
 function secondNumber(text: string): EventLabelRefusal | null {
-  // After the first condition, a comparison phrase anywhere is a second
-  // condition (`or below`, `while ETH is below`). So is any number after
-  // `or` / `and` other than a bare day (1-31) or a year (1900-2199).
   const joiner = JOINERS.exec(text);
   const word = joiner ? joiner[1] : (text.split(" ")[0] ?? "");
   if (ANY_COMPARISON.test(text)) return { kind: "Or", word };
@@ -479,19 +414,13 @@ function secondNumber(text: string): EventLabelRefusal | null {
   return null;
 }
 
-// ---------------------------------------------------------------------------
-// Numbers
-
-/** An exact decimal: `n / 10^s`. */
+/** `n / 10^s`. */
 interface Dec {
   n: bigint;
   s: number;
 }
 
-/** A number in question text, lowercase: `$`, digits with optional thousands
- *  commas and decimals, then an optional unit. A token that continues past
- *  that (`1e5`, `1.2.3`, `1,2345`) is not a number. Capture groups: dollar,
- *  int, frac, unit. */
+/** Capture groups: dollar, int, frac, unit. */
 const NUMBER_SRC =
   "(\\$)?(\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.(\\d+))?(\\s?(?:%|(?:bp|million|billion|[kmb])(?![a-z])))?(?=$|[\\s?;:!)]|[.,](?!\\d))";
 
@@ -517,7 +446,7 @@ const FALLBACK_COMPARISON = new RegExp(
 const FALLBACK_NUMBERS = new RegExp(`(?<![A-Za-z0-9.,:])(${NUMBER_SRC})`, "gi");
 const WHOLE_NUMBER = new RegExp(`^(${NUMBER_SRC})$`);
 
-/** Groups per NUMBER_SRC, plus its enclosing group. */
+/** NUMBER_SRC's groups plus its enclosing one. */
 const NUMBER_GROUPS = 5;
 
 const MULTIPLIERS: Record<string, number> = {
@@ -532,11 +461,9 @@ interface ParsedNumber {
   value: Dec;
   text: string;
   hasUnit: boolean;
-  /** Written as `%` or `bp`: a rate, never a price. */
   isRate: boolean;
 }
 
-/** The number whose enclosing group is `m[group]`. */
 function numberFromMatch(m: RegExpExecArray, group: number): ParsedNumber {
   const dollar = m[group + 1];
   const int = m[group + 2].replace(/,/g, "");
@@ -559,7 +486,6 @@ function rangeFromMatch(m: RegExpExecArray, group: number): Parse<string> {
   const a = numberFromMatch(m, group);
   const b = numberFromMatch(m, group + NUMBER_GROUPS);
   if (compareDec(a.value, b.value) >= 0) return refuse({ kind: "RangeOrder" });
-  // A unit both ends share is written once: 80K-90K -> 80-90K.
   const unitA = /[A-Z%]+$/.exec(a.text)?.[0];
   const unitB = /[A-Z%]+$/.exec(b.text)?.[0];
   const left =
@@ -567,7 +493,6 @@ function rangeFromMatch(m: RegExpExecArray, group: number): Parse<string> {
   return ok(`${left}-${b.text}`);
 }
 
-/** The first number in `text` that carries a unit, formatted. */
 function firstUnitNumber(text: string): string | null {
   for (const m of text.matchAll(UNIT_NUMBERS)) {
     const num = numberFromMatch(m as RegExpExecArray, 1);
@@ -585,11 +510,8 @@ function compareDec(a: Dec, b: Dec): number {
 
 const SUFFIXES = ["", "K", "M", "B"];
 
-/**
- * Below 1,000 the number is written exactly, trailing zeros
- * dropped. From 1,000 it has four significant digits, rounded half up, and
- * `K`/`M`/`B` (`81,445` → `81.45K`, `999,950` → `1M`).
- */
+/** Exact below 1,000; above, four significant digits rounded half up
+ *  (`999,950` → `1M`). */
 function formatNumber(value: Dec): string {
   const { n, s } = value;
   const one = 10n ** BigInt(s);
@@ -624,9 +546,6 @@ function decString(n: bigint, s: number): string {
   return frac ? `${int}.${frac}` : int;
 }
 
-// ---------------------------------------------------------------------------
-// DATE
-
 const MONTHS = [
   "JAN",
   "FEB",
@@ -651,11 +570,8 @@ const DEADLINE = new RegExp(
 
 const DAY_MS = 86_400_000;
 
-/** A settlement time outside the JavaScript date range (±8.64e15 ms) has
- *  no calendar date; its DATE is this. */
 const NO_DATE = "?";
 
-/** `DEC9`, `NOV8'28`. */
 function labelDate(
   settlementMs: bigint,
   question: string,
@@ -670,9 +586,7 @@ function labelDate(
   const y = d.getUTCFullYear();
   const shown = Date.UTC(y, d.getUTCMonth(), d.getUTCDate());
 
-  // The year shows when the date is later than the same month and day next
-  // year, or on or before it last year. Date.UTC rolls 29 February into
-  // 1 March in a common year, as the spec counts it.
+  // Date.UTC rolls 29 February into 1 March, as the spec counts it.
   const ty = today.getUTCFullYear();
   const tm = today.getUTCMonth();
   const td = today.getUTCDate();
@@ -684,10 +598,6 @@ function labelDate(
   }
   return label;
 }
-
-// ---------------------------------------------------------------------------
-// The question's own words, compressed, for a question with no structured
-// label
 
 const DROPPED_WORDS = new Set([
   "will",
@@ -711,7 +621,6 @@ const DROPPED_WORDS = new Set([
 
 const MAX_FALLBACK_CHARS = 32;
 
-/** A word that may sit in a trailing date phrase. */
 const DATE_TOKEN = new RegExp(
   `^(?:${MONTH_WORD}|\\d{1,2}(?:st|nd|rd|th)?|\\d{4}|q[1-4]|\\d{1,2}:\\d{2}(?::\\d{2})?|utc|am|pm|the|end|of|on|by|before|after|at|in|until|resolution)$`,
 );
@@ -728,11 +637,9 @@ function fallbackLabel(
   let text = question.replace(/\([^)]*\)/g, " ").replace(/\?\s*$/, "");
   text = dropTrailingDatePhrase(text.replace(/\s+/g, " ").trim());
 
-  // Comparison phrase before a number -> its symbol, glued to the number.
   text = text.replace(FALLBACK_COMPARISON, (_whole, phrase: string) => {
     return SYMBOLS[ALL_COMPARISONS.get(phrase.toLowerCase())!];
   });
-  // Shorten numbers; a bare four-digit year stays.
   text = text.replace(FALLBACK_NUMBERS, (whole: string) => {
     if (/^\d{4}$/.test(whole)) return whole;
     const m = WHOLE_NUMBER.exec(whole.toLowerCase());
@@ -757,8 +664,7 @@ function fallbackLabel(
   return `${kept}${cut ? "…" : ""} · ${date}`;
 }
 
-/** Drop a trailing phrase that starts with a preposition and holds only
- *  date words, at least one of them a month, a year or a quarter. */
+/** A trailing date phrase needs a month, a year or a quarter. */
 function dropTrailingDatePhrase(text: string): string {
   const words = text.split(" ");
   let start = words.length;
