@@ -8,8 +8,8 @@ name: ci
 on:
   push:
     # `main` is here for the release gate, not for its own sake: publish.yml
-    # refuses to publish a tag whose commit has no successful run of this
-    # workflow, and the dev -> main promotion creates a merge commit that no
+    # refuses to publish a tag whose commit has not passed CI, and the
+    # dev -> main promotion creates a merge commit that no
     # pull-request run covers. Without main, every release tag would be blocked.
     branches: [dev, main]
   pull_request:
@@ -18,7 +18,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Manual reruns must not cancel CI for a newer push to the same branch.
+  group: ci-${{ github.run_attempt == '1' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -27,7 +28,8 @@ jobs:
     name: detect changes
     runs-on: ubuntu-latest
     outputs:
-      ts: ${{ steps.filter.outputs.ts }}
+      ts: ${{ (steps.filter.outputs.ts == 'false' && vars.NPM_NEXT_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'true') || steps.filter.outputs.ts }}
+      preview: ${{ steps.filter.outputs.preview }}
       rust: ${{ steps.filter.outputs.rust }}
       python: ${{ steps.filter.outputs.python }}
       format: ${{ steps.filter.outputs.format }}
@@ -42,6 +44,11 @@ jobs:
           # downstream Python bindings, not just the Rust tests. The wire
           # vectors (`conformance/**`) feed all three languages.
           filters: |
+            preview:
+              - '.github/workflows/ci.yml'
+              - '.github/npm-next-base'
+              - '.github/scripts/npm-next-version.mjs'
+              - 'scripts/prepare-browser-smoke.mjs'
             rust:
               - 'crates/**'
               - 'conformance/**'
@@ -62,6 +69,8 @@ jobs:
             ts:
               - 'src/**'
               - 'scripts/**'
+              - 'eslint.config.js'
+              - '.github/npm-next-base'
               - 'conformance/**'
               - 'package.json'
               - 'package-lock.json'
@@ -111,18 +120,25 @@ jobs:
       - uses: actions/checkout@v4
       - name: Exercise the fail-closed truth table
         run: .github/scripts/test-ci-gate.sh
+      - name: Check the committed npm preview base
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: node .github/scripts/npm-next-version.mjs
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24.x"
           cache: false
       - name: Lint GitHub Actions workflows
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+        # actionlint does not yet parse GitHub's `concurrency.queue` property.
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -ignore 'unexpected key "queue" for "concurrency" section'
 
   ts:
     name: TypeScript tests
     needs: changes
     if: needs.changes.outputs.ts == 'true'
     runs-on: ubuntu-latest
+    outputs:
+      preview-artifact: ${{ steps.preview-artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -200,6 +216,33 @@ jobs:
         run: npm run smoke:browser:prepare
       - name: Exercise the packaged WASM codec in Chromium
         run: npm run smoke:browser
+      - name: Pack and test the preview under the stable SDK import
+        id: preview
+        if: >-
+          needs.changes.outputs.preview == 'true' ||
+          (vars.NPM_NEXT_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev')
+        continue-on-error: ${{ github.event_name == 'push' }}
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          version="$(node .github/scripts/npm-next-version.mjs)"
+          npm pkg set name=@proof-labs/trading-sdk-next "version=$version"
+          npm run smoke:browser:prepare
+          npm run smoke:browser
+      - name: Save the tested preview tarball
+        id: preview-artifact
+        if: steps.preview.outcome == 'success'
+        continue-on-error: ${{ github.event_name == 'push' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-next
+          path: .browser-smoke/proof-sdk.tgz
+          if-no-files-found: error
+          include-hidden-files: true # only the explicitly named tarball
+          overwrite: true
+      - name: Report an unavailable preview
+        if: ${{ !cancelled() && (steps.preview.outcome == 'failure' || steps.preview-artifact.outcome == 'failure') }}
+        run: echo "::warning::npm preview packaging, browser smoke, or artifact upload failed"
 
   rust:
     name: Rust tests + conformance
@@ -317,3 +360,84 @@ jobs:
           FORMAT_SELECTED: ${{ needs.changes.outputs.format }}
           FORMAT_RESULT: ${{ needs.format.result }}
         run: .github/scripts/verify-ci-gate.sh
+
+  # Publish the exact browser-tested tarball. This job runs only for the current
+  # dev tip, once the preview channel has been configured.
+  publish-next:
+    name: npm publish next
+    needs: [ci-ok, ts]
+    if: >-
+      needs.ci-ok.result == 'success' &&
+      needs.ts.outputs.preview-artifact != '' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/dev' &&
+      vars.NPM_NEXT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: npm-next
+    continue-on-error: true
+    concurrency:
+      group: npm-next
+      # An old rerun must not evict a newer pending publish. The dev-tip
+      # checks skip stale jobs when they reach the front of the queue.
+      queue: max
+    permissions:
+      contents: read
+      id-token: write # the OIDC token npm trusts, and provenance
+    # Pinned to commits: this job can publish to npm, so a moved tag must not change what runs.
+    steps:
+      - name: Check whether this is still the dev tip
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq '.object.sha')"
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping preview for superseded commit $GITHUB_SHA"
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: steps.tip.outputs.current == 'true'
+        with:
+          name: npm-next
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.tip.outputs.current == 'true'
+        with:
+          node-version: "22"
+          check-latest: true
+          registry-url: "https://registry.npmjs.org"
+      - name: Upgrade npm
+        if: steps.tip.outputs.current == 'true'
+        run: npm install --global --ignore-scripts npm@12.2.3
+      - name: Validate and publish the tested tarball
+        if: steps.tip.outputs.current == 'true'
+        shell: bash
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          manifest="$(tar -xOzf proof-sdk.tgz package/package.json)"
+          name="$(jq -er '.name' <<< "$manifest")"
+          version="$(jq -er '.version' <<< "$manifest")"
+          if [[ "$name" != '@proof-labs/trading-sdk-next' ||
+                ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-next\."$RUN_NUMBER"$ ]] ||
+             ! jq -e '(.publishConfig // {}) | del(.access) == {}' <<< "$manifest" >/dev/null; then
+            echo "::error::Unexpected package identity or publish configuration in the tested archive"
+            exit 1
+          fi
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq '.object.sha')"
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "Skipping preview for superseded commit $GITHUB_SHA"
+            exit 0
+          fi
+          if ! npm publish ./proof-sdk.tgz --ignore-scripts --provenance --access public --tag next; then
+            # A retry can find a version already published. Accept it only if
+            # the registry has the exact same bytes and the tag points to it.
+            integrity="sha512-$(openssl dgst -sha512 -binary proof-sdk.tgz | openssl base64 -A)"
+            published="$(npm view "$name@$version" dist.integrity --prefer-online)"
+            tagged="$(npm view "$name@next" version --prefer-online)"
+            if [[ "$integrity" != "$published" || "$version" != "$tagged" ]]; then
+              exit 1
+            fi
+          fi
+          echo "\`$name@$version\` from \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
