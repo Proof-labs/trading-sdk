@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/session-start.sh"
+            "command": "c() { (cd \"$1\" && cd \"$(git rev-parse --git-common-dir)\" && pwd -P) 2>/dev/null; }; p=\"$CLAUDE_PROJECT_DIR\"; d=$(git rev-parse --show-toplevel 2>/dev/null) && [ \"$(c \"$d\")\" -ef \"$(c \"$p\")\" ] && [ -x \"$d/.claude/hooks/session-start.sh\" ] || d=\"$p\"; exec \"$d/.claude/hooks/session-start.sh\""
           }
         ]
       }
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/pre-tool-use.sh"
+            "command": "c() { (cd \"$1\" && cd \"$(git rev-parse --git-common-dir)\" && pwd -P) 2>/dev/null; }; p=\"$CLAUDE_PROJECT_DIR\"; d=$(git rev-parse --show-toplevel 2>/dev/null) && [ \"$(c \"$d\")\" -ef \"$(c \"$p\")\" ] && [ -x \"$d/.claude/hooks/pre-tool-use.sh\" ] || d=\"$p\"; exec \"$d/.claude/hooks/pre-tool-use.sh\""
           }
         ]
       },
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/pre-pr-create.sh"
+            "command": "c() { (cd \"$1\" && cd \"$(git rev-parse --git-common-dir)\" && pwd -P) 2>/dev/null; }; p=\"$CLAUDE_PROJECT_DIR\"; d=$(git rev-parse --show-toplevel 2>/dev/null) && [ \"$(c \"$d\")\" -ef \"$(c \"$p\")\" ] && [ -x \"$d/.claude/hooks/pre-pr-create.sh\" ] || d=\"$p\"; exec \"$d/.claude/hooks/pre-pr-create.sh\""
           }
         ]
       }
