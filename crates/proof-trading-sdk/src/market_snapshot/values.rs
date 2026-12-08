@@ -121,8 +121,13 @@ impl MicroUsdc {
     }
 }
 
+// The text parsers below serve the gateway-only readers (`chain`, `witness`),
+// so they build only with the `gateway` feature; the WASM and PyO3 builds
+// leave it off.
+
 /// A decimal with no leading zero and no sign, so one value has one spelling.
 /// Zero is refused: every field read through this is positive by contract.
+#[cfg(feature = "gateway")]
 pub(crate) fn positive_decimal(text: &str) -> Option<u64> {
     if text.is_empty() || text.starts_with('0') || !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -131,18 +136,21 @@ pub(crate) fn positive_decimal(text: &str) -> Option<u64> {
 }
 
 /// Exactly `N` bytes of hexadecimal, either case.
+#[cfg(feature = "gateway")]
 pub(crate) fn hex_array<const N: usize>(text: &str) -> Option<[u8; N]> {
     hex_array_with(text, u8::is_ascii_hexdigit)
 }
 
 /// Exactly `N` bytes of lowercase hexadecimal, for values whose source emits
 /// one spelling and whose consumer compares them as text elsewhere.
+#[cfg(feature = "gateway")]
 pub(crate) fn lowercase_hex_array<const N: usize>(text: &str) -> Option<[u8; N]> {
     hex_array_with(text, |byte| {
         byte.is_ascii_digit() || (b'a'..=b'f').contains(byte)
     })
 }
 
+#[cfg(feature = "gateway")]
 fn hex_array_with<const N: usize>(text: &str, accepted: impl Fn(&u8) -> bool) -> Option<[u8; N]> {
     if text.len() != N.checked_mul(2)? || !text.as_bytes().iter().all(accepted) {
         return None;
@@ -183,6 +191,7 @@ mod tests {
         assert_eq!(Address::new([3; 20]).bytes(), [3; 20]);
     }
 
+    #[cfg(feature = "gateway")]
     #[test]
     fn parsers_accept_one_spelling_per_value() {
         assert_eq!(positive_decimal("42"), Some(42));
