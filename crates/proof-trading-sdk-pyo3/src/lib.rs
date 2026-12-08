@@ -680,6 +680,28 @@ fn deposit_cursor_bytes<'py>(
     ))
 }
 
+/// Decode a named bridge read into Python values using the shared wire view.
+#[pyfunction]
+fn decode_bridge_view<'py>(
+    py: Python<'py>,
+    kind: &str,
+    bytes: &[u8],
+) -> PyResult<Bound<'py, PyAny>> {
+    use core_sdk::bridge_reads::{self, BridgeReadKind};
+    let kind = match kind {
+        "status" => BridgeReadKind::Status,
+        "registry" => BridgeReadKind::Registry,
+        "pending-withdrawals" => BridgeReadKind::PendingWithdrawals,
+        "pending-deposits" => BridgeReadKind::PendingDeposits,
+        "payout-config" => BridgeReadKind::PayoutConfig,
+        "agreed-deposits" => BridgeReadKind::AgreedDeposits,
+        "parked-deposits" => BridgeReadKind::ParkedDeposits,
+        _ => return Err(PyValueError::new_err("unknown bridge view kind")),
+    };
+    let view = bridge_reads::decode(kind, bytes).map_err(PyValueError::new_err)?;
+    pythonize::pythonize(py, &view).map_err(map_pythonize_err)
+}
+
 /// Native Python extension module for proof-trading-sdk (internal name: _native).
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -705,6 +727,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(decode_action, m)?)?;
     m.add_function(wrap_pyfunction!(decode_tx, m)?)?;
     m.add_function(wrap_pyfunction!(deposit_cursor_bytes, m)?)?;
+    m.add_function(wrap_pyfunction!(decode_bridge_view, m)?)?;
     m.add_function(wrap_pyfunction!(decode_finalized_account, m)?)?;
     m.add_function(wrap_pyfunction!(decode_finalized_agent_authorization, m)?)?;
     m.add_function(wrap_pyfunction!(decode_finalized_recent_nonces, m)?)?;

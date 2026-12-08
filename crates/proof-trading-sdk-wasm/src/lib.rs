@@ -192,9 +192,7 @@ pub fn decode_read(kind: ReadKind, bytes: &[u8]) -> Result<JsValue, JsError> {
             to_bigint_js(&view)
         }
         ReadKind::AdminAction => decode_as::<governance::AdminAction>(bytes),
-        // The bridge views are v2 named-map encodes
-        // (`query_v2::encode`), so a field a later engine appends is skipped
-        // by the map decode — no shape cut needed.
+        // Preserve positional bridge reads in WASM. Python requires named maps.
         ReadKind::BridgeStatus => decode_as::<core_sdk::query_v2::BridgeStatus>(bytes),
         ReadKind::BridgeRegistry => decode_as::<core_sdk::query_v2::OperatorRegistry>(bytes),
         ReadKind::PendingWithdrawals => {

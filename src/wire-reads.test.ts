@@ -472,7 +472,7 @@ const WITHDRAW_VOTE_2 = {
   verdict: "dead",
   signature: new Uint8Array(64).fill(0x88),
 };
-const PENDING_WITHDRAWALS = wire({
+const PENDING_WITHDRAWALS_VIEW = {
   rows: [
     {
       withdrawal: {
@@ -498,7 +498,7 @@ const PENDING_WITHDRAWALS = wire({
     },
   ],
   next_cursor: 104n,
-});
+};
 const PENDING_WITHDRAWALS_EXHAUSTED = wire({ rows: [], next_cursor: null });
 // An engine before the quarantine flag omits it; it reads as not quarantined.
 const PENDING_WITHDRAWALS_QUARANTINED = wire({
@@ -610,7 +610,7 @@ describe("queryBridgeRegistry", () => {
 
 describe("queryPendingWithdrawals", () => {
   it("decodes one page with the recorded payout and both verdicts", async () => {
-    serve(PENDING_WITHDRAWALS);
+    serve(wire(PENDING_WITHDRAWALS_VIEW));
     expect(await client().queryPendingWithdrawals()).toEqual({
       rows: [
         {
@@ -666,6 +666,16 @@ describe("queryPendingWithdrawals", () => {
     expect(page.rows[0].payout).toBeUndefined();
     // A view without cleared_payouts reads as none cleared.
     expect(page.rows[0].clearedPayouts).toEqual([]);
+  });
+
+  it("rejects a null cleared payout list", async () => {
+    serve(
+      wire({
+        ...PENDING_WITHDRAWALS_VIEW,
+        rows: [{ ...PENDING_WITHDRAWALS_VIEW.rows[0], cleared_payouts: null }],
+      }),
+    );
+    await expect(client().queryPendingWithdrawals()).rejects.toThrow();
   });
 
   it("decodes the exhausted page", async () => {
@@ -728,6 +738,14 @@ describe("queryAgreedDeposits and queryParkedDeposits", () => {
     expect(await client().queryAgreedDeposits()).toEqual({
       rows: [{ sequence: 7n, deposit: agreed }],
       nextCursor: 7n,
+    });
+  });
+
+  it("decodes a positional agreed-deposit page", async () => {
+    serve(wire([[], null]));
+    await expect(client().queryAgreedDeposits()).resolves.toEqual({
+      rows: [],
+      nextCursor: null,
     });
   });
 

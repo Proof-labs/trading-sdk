@@ -1,4 +1,4 @@
-from typing import Any, Optional
+from typing import Any, Literal, Optional, overload
 
 class SigningHandle:
     """Opaque signing key. Exposes the public key, derived owner, and a
@@ -136,6 +136,25 @@ def deposit_cursor_bytes(
     signature: bytes, top_index: int, inner_index: int | None
 ) -> bytes:
     """Encode the transfer identity for the pending-deposits cursor."""
+    ...
+
+@overload
+def decode_bridge_view(kind: Literal["status"], bytes: bytes) -> str:
+    """Decode the bridge status. Raises ``ValueError`` for malformed input."""
+    ...
+@overload
+def decode_bridge_view(
+    kind: Literal["registry", "pending-withdrawals", "pending-deposits",
+                  "agreed-deposits", "parked-deposits"],
+    bytes: bytes,
+) -> dict[str, Any]: ...
+@overload
+def decode_bridge_view(
+    kind: Literal["payout-config"], bytes: bytes
+) -> dict[str, Any] | None: ...
+@overload
+def decode_bridge_view(kind: str, bytes: bytes) -> str | dict[str, Any] | None:
+    """Decode a bridge view. Raises ``ValueError`` for malformed input or an unknown kind."""
     ...
 
 def admin_proposal_content_hash(
