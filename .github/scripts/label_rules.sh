@@ -3,16 +3,16 @@
 # `templates/agent-config/.github/`:
 #
 #   1. `critical` inherited from a same-repo issue the PR body closes and that
-#      carries the `critical` label — the behavioural rule a path matcher cannot
+#      carries the `critical` label, the behavioural rule a path matcher cannot
 #      express. Closing keywords: `close[sd]` / `fix(es|ed)` / `resolve[sd]`,
 #      optional colon, comma list, same line; cross-repo refs ignored. A PR that
 #      closes a critical issue is itself critical, so the label tracks the
 #      change's blast radius through to the pull request.
 #   2. Path categories from `.github/label-rules.json` (label -> globs, matched
-#      case-sensitively), optional and repo-specific — the default template file
+#      case-sensitively), optional and repo-specific, the default template file
 #      defines none. Adding a category is a JSON edit, no code.
 #
-# Labels are additive — a label is added, never removed. GitHub errors fail the
+# Labels are additive, a label is added, never removed. GitHub errors fail the
 # run: a silent mislabel is worse than a red step (an inherited `critical` label
 # already exists on the issue, so inheriting it can never 422 on a missing
 # label; a path category the repo has not created yet will).
@@ -27,7 +27,8 @@ RULES=${LABEL_RULES:-"$(cd "${BASH_SOURCE[0]%/*}" && pwd)/../label-rules.json"}
 
 # One extraction expression, used both for the loud pre-flight in main and
 # inside path_labels: any category present must carry a non-empty globs array,
-# named on failure. Zero categories is valid — the behavioural rule stands alone.
+# named on failure. Zero categories is valid, the behavioural rule stands alone.
+# shellcheck disable=SC2016 # a jq program: $l and $g are jq variables
 EXTRACT='to_entries
 	| .[] | .key as $l
 	| if ($l | length) == 0 then error("rules contain an empty label name") else . end
@@ -45,6 +46,7 @@ rules_from_json() { # $1 = rules json -> "label<TAB>glob" lines; loud on schema 
 	jq -r "$EXTRACT" "$1"
 }
 
+# shellcheck disable=SC1001 # \/ is a literal slash inside the glob patterns
 glob_to_case() { # minimatch-style glob -> bash case pattern ('*' crosses '/')
 	local p=$1
 	p=${p//\/\*\*\//\/\*\/}                       # a/**/b   -> a/*/b
@@ -64,6 +66,7 @@ path_labels() { # $1 = rules json; filenames on stdin -> labels on stdout
 	for ((i = 0; i < ${#rules[@]}; i += 2)); do
 		label=${rules[i]} pat=${rules[i + 1]}
 		for f in "${files[@]}"; do
+			# shellcheck disable=SC2254 # $pat is a glob by design
 			case "$f" in $pat) echo "$label" ;; esac
 		done
 	done | sort -u

@@ -36,48 +36,56 @@ if [ -z "$branch" ] || [ "$branch" = "main" ] || [ "$branch" = "dev" ]; then
 
 You are on \`${branch:-<no branch>}\`. Before making any code edits, you MUST:
 
-1. Ask the user: **\"Is this a ProofOfBrain board card (\`W##-NN\`, e.g. W20-04), a Linear ticket (\`BE-##\`), or ad-hoc work?\"**
-2. Wait for the user's response.
-3. Create a branch with the correct prefix. If the work closes a GitHub issue, lead with \`GH<issue>/\` (e.g. \`GH98/fix/oracle-source-vectors\`) and put \`Closes #<issue>\` in the PR body:
-   - **ProofOfBrain card:** \`git checkout -b W##-NN/<short-kebab-slug>\` (e.g. \`W20-04/known-limitations\`); with a GitHub issue, \`GH<issue>/W##-NN/<short-kebab-slug>\`.
-   - **Linear ticket or ad-hoc:** \`git checkout -b <type>/<slug>\` where \`<type>\` is one of: \`chore\`, \`feat\`, \`fix\`, \`docs\`, \`hotfix\`, \`infra\`, \`refactor\`; with a GitHub issue, \`GH<issue>/<type>/<slug>\`. A Linear ticket is attached at PR time, not in the branch name.
-4. If a ProofOfBrain card: read the board card from \`Proof-labs/ProofOfBrain\` at \`delivery/boards/YYYY-Www.md\` (heading \`### W##-NN — <title>\`) before editing. Use \`gh api\` or the GitHub MCP if available.
-5. Confirm scope with the user before editing any files.
+1. Ask the user: **\"Which GitHub issue is this work for?\"** Work runs through an issue: a Task or Bug, or a \`Phase N:\` sub-issue under a Feature's tracker issue (\`Proof-labs/ProofOfBrain\` → \`workflows/feature-workflow-on-github-issues.md\`). If there is none, offer to open one; routine work such as a CI fix may go without.
+2. Wait for the user's response, then read the issue (\`gh issue view <N> -R Proof-labs/<repo>\`).
+3. Create a branch:
+   - **With an issue (preferred):** \`git checkout -b GH<issue>/<type>/<slug>\` (e.g. \`GH98/fix/oracle-source-vectors\`), where \`<type>\` is one of: \`chore\`, \`feat\`, \`fix\`, \`docs\`, \`hotfix\`, \`infra\`, \`refactor\`.
+   - **No issue, small change:** \`git checkout -b <type>/<slug>\`.
+4. Confirm scope with the user before editing any files.
 
-> The PreToolUse hook will reject Edit/Write tool calls until the current branch matches one of these patterns (writes to the plan file in plan mode are exempt). Do not try to bypass — fix the branch."
+> The PreToolUse hook will reject Edit/Write tool calls until the current branch matches one of these patterns (writes to the plan file in plan mode are exempt). Do not try to bypass, fix the branch."
   exit 0
+fi
+
+issue=""
+if [[ "$branch" =~ ^GH([0-9]+)/ ]]; then
+  issue="${BASH_REMATCH[1]}"
 fi
 
 case "$rest" in
   W[0-9][0-9]-[0-9]*/*)
     ticket="${rest%%/*}"
-    week="${ticket:1:2}"
-    year=$(date -u +%Y)
     emit_context "## Proof-labs branching policy
 
-Current branch: \`$branch\`
-Ticket: **$ticket** (week W$week, year $year)
-Board card: \`Proof-labs/ProofOfBrain\` → \`delivery/boards/${year}-W${week}.md\` → heading \`### $ticket — …\`
+Current branch: \`$branch\` (board card \`$ticket\`).
 
-If you have not already read the board card this session, do so before editing files to ground your understanding of scope and Definition-of-Done axes."
+Board cards are retiring: work now runs through GitHub issues (\`Proof-labs/ProofOfBrain\` → \`workflows/feature-workflow-on-github-issues.md\`). This branch name is still accepted. When you open the PR, fill the **Issue** section with the GitHub issue for this work (\`Closes #N\` or \`Part of #N\`); ask the user which one if it isn't clear."
     ;;
   chore/*|feat/*|fix/*|docs/*|hotfix/*|infra/*|refactor/*|revert-*|dependabot/*|renovate/*)
     type="${rest%%/*}"
-    emit_context "## Proof-labs branching policy
+    if [ -n "$issue" ]; then
+      emit_context "## Proof-labs branching policy
 
-Current branch: \`$branch\` (type: \`$type\`, no ProofOfBrain card).
+Current branch: \`$branch\` (type: \`$type\`, GitHub issue #$issue).
 
-When you open the PR, set the optional **Task link** in the body — a Linear ticket (\`BE-##\`) if this maps to one, otherwise tick \"No — free-styling\". It's advisory and never blocks a merge."
+If you have not read issue #$issue this session, read it before editing (\`gh issue view $issue\`); for a Feature's sub-issue, also its tracker and the spec it links. When you open the PR, put \`Closes #$issue\` (or \`Part of #$issue\` if this PR is one step of it) in the **Issue** section."
+    else
+      emit_context "## Proof-labs branching policy
+
+Current branch: \`$branch\` (type: \`$type\`, no GitHub issue in the name).
+
+When you open the PR, fill the **Issue** section: \`Closes #N\` or \`Part of #N\` for the issue this work is for, or the stacked parent PR's issue. Tick **No issue, small change** only for routine work such as a CI fix or an ops task. The \`issue link\` check is advisory and never blocks a merge."
+    fi
     ;;
   *)
     emit_context "## Proof-labs branching policy (ALERT)
 
-Current branch: \`$branch\` — does **not** match the Proof-labs naming convention.
+Current branch: \`$branch\`, does **not** match the Proof-labs naming convention.
 
 Allowed patterns:
-- \`W##-NN/<slug>\` for board-ticket work
-- \`<type>/<slug>\` where type ∈ {chore, feat, fix, docs, hotfix, infra, refactor}
-- either of the above led by \`GH<issue>/\` when the work closes a GitHub issue (e.g. \`GH98/fix/oracle-source-vectors\`)
+- \`GH<issue>/<type>/<slug>\` for work on a GitHub issue (preferred, e.g. \`GH98/fix/oracle-source-vectors\`)
+- \`<type>/<slug>\` for a small change with no issue, where type ∈ {chore, feat, fix, docs, hotfix, infra, refactor}
+- \`W##-NN/<slug>\` (board card; still accepted while the boards retire)
 
 The PreToolUse hook will reject Edit/Write calls (writes to the plan file in plan mode are exempt). Switch to a compliant branch (or rename this one) before editing."
     ;;
