@@ -562,7 +562,9 @@ const limitOrderFields = [
   "postOnly",
 ];
 
-function checkOrderFields(
+const triggerLimbFields = ["triggerPrice", "maxSlippageBps", "clientTriggerId"];
+
+function checkFields(
   data: object,
   fields: readonly string[],
   path: string,
@@ -572,6 +574,20 @@ function checkOrderFields(
       throw new TypeError(`Unsupported ${path} field: ${String(key)}`);
     }
   }
+}
+
+/** Limbs encode through the generic converter, so an unknown key would pass
+ *  through and a snake_case duplicate would override the validated value. */
+function checkOrderFields(
+  data: { stopLoss?: object | null; takeProfit?: object | null },
+  fields: readonly string[],
+  path: string,
+): void {
+  checkFields(data, fields, path);
+  if (data.stopLoss != null)
+    checkFields(data.stopLoss, triggerLimbFields, `${path}.stopLoss`);
+  if (data.takeProfit != null)
+    checkFields(data.takeProfit, triggerLimbFields, `${path}.takeProfit`);
 }
 
 /** Visit the actual batch entries, without invoking array methods or getters. */
@@ -624,7 +640,7 @@ function listFieldsToWasm(
         orders: [orderEntryToWasm({ kind: "market", entry: action.data })],
       };
     case "PlaceOrders": {
-      checkOrderFields(action.data, ["owner", "orders"], action.type);
+      checkFields(action.data, ["owner", "orders"], action.type);
       const { owner, orders } = action.data;
       validateListSize(orders.length);
       return {
