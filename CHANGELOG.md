@@ -70,7 +70,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `queryMarkets`. Check `GatewayHttpError.status` for HTTP failures and
   `GatewayReadError.kind` for transport, deadline, or malformed JSON failures;
   caller cancellation preserves the `AbortSignal` reason.
-
+- **Rust core:** signed submissions may be up to 12,276 bytes, the most the
+  gateway's 16 KiB `/exchange` body takes after base64. The old 4,096-byte
+  client limit refused full 100-entry order lists locally (`InvalidInput`)
+  before they reached the gateway.
 - `queryWithdrawal` sends the exact u64 withdrawal id, throws `RangeError`
   for an id outside the u64 range, and rejects a record whose id differs
   from the requested one as `GatewayReadError` kind `"binding"`.
