@@ -62,8 +62,10 @@ export type EventLabelRefusal =
   /** The question holds a negation (`not`, `n't`, `never`, `no longer`,
    *  `fail`). */
   | { kind: "Negation"; word: string }
-  /** A second number joined by `or`, or by `and` outside a range. */
-  | { kind: "Or"; word: "or" | "and" }
+  /** A second condition: a second number joined by `or`, or by `and`
+   *  outside a range, or a second comparison after the first condition.
+   *  `word` is the joining word (`or`, `and`, `while`). */
+  | { kind: "Or"; word: string }
   /** A range whose first number is not below its second. */
   | { kind: "RangeOrder" }
   /** {@link checkEventQuestion}: the event has an oracle rule whose ticker
@@ -431,6 +433,9 @@ function refuse(refusal: EventLabelRefusal): Parse<never> {
 function unreadableNumber(text: string): boolean {
   for (const raw of text.split(" ")) {
     const word = raw.replace(/^\(/, "").replace(/[?,.;:!)]+$/, "");
+    if (/^[-+]?\.?\d|^[-+]?\$/.test(word) && !/^\$?\d/.test(word)) {
+      return true;
+    }
     if (!/^\$?\d/.test(word)) continue;
     if (TIME_TOKEN.test(word) || ORDINAL_TOKEN.test(word)) continue;
     if (!WHOLE_NUMBER.test(word)) return true;
@@ -456,20 +461,20 @@ function longestMatch(
 
 /** A second number joined by `or`, or by `and` outside a range. */
 function secondNumber(text: string): EventLabelRefusal | null {
-  // After `or` / `and`, a comparison phrase, or any number other than a
-  // bare day (1-31) or a four-digit year, is a second condition.
+  // After the first condition, a comparison phrase anywhere is a second
+  // condition (`or below`, `while ETH is below`). So is any number after
+  // `or` / `and` other than a bare day (1-31) or a year (1900-2199).
   const joiner = JOINERS.exec(text);
+  const word = joiner ? joiner[1] : (text.split(" ")[0] ?? "");
+  if (ANY_COMPARISON.test(text)) return { kind: "Or", word };
   if (!joiner) return null;
   const after = text.slice(joiner.index + joiner[0].length);
-  if (ANY_COMPARISON.test(after)) {
-    return { kind: "Or", word: joiner[1] as "or" | "and" };
-  }
   for (const m of after.matchAll(UNIT_NUMBERS)) {
     const bare = !m[2] && !m[4] && !m[5] && /^\d+$/.test(m[3]);
     const n = bare ? Number(m[3]) : NaN;
-    if (!(bare && ((n >= 1 && n <= 31) || /^\d{4}$/.test(m[3])))) {
-      return { kind: "Or", word: joiner[1] as "or" | "and" };
-    }
+    const day = n >= 1 && n <= 31;
+    const year = /^\d{4}$/.test(m[3]) && n >= 1900 && n <= 2199;
+    if (!(bare && (day || year))) return { kind: "Or", word };
   }
   return null;
 }

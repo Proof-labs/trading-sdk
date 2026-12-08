@@ -886,6 +886,10 @@ describe("event label: tables", () => {
       "Will BTC be above $80,000 or 90000 on Dec. 31?",
       "Will BTC be above $80,000 or below 1000?",
       "Will BTC be above $80,000 and below 20?",
+      "Will BTC be above $80,000 or 9000 on Dec. 31?",
+      "Will BTC be above $80,000 while ETH is below $2,000 on Dec. 31?",
+      "Will the Fed cut .5% on Dec. 31?",
+      "Will the Fed cut -25bp on Dec. 31?",
       "Will ETH hit $1e5?",
       "Will the Fed cut between 25bp and 1e5bp at the January 27, 2027 FOMC meeting?",
     ]) {
