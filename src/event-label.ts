@@ -70,7 +70,7 @@ export interface EventLabelTables {
   objects: readonly (readonly [string, string])[];
 }
 
-export const INITIAL_EVENT_LABEL_TABLES: EventLabelTables = {
+export const EVENT_LABEL_TABLES: EventLabelTables = {
   subjects: [
     ["BTC", "BTC"],
     ["Bitcoin", "BTC"],
@@ -80,6 +80,16 @@ export const INITIAL_EVENT_LABEL_TABLES: EventLabelTables = {
     ["Solana", "SOL"],
     ["the Fed", "FED"],
     ["the S&P 500", "SPX"],
+    ["gold", "GOLD"],
+    ["US CPI inflation", "CPI"],
+    ["Jensen Huang", "HUANG"],
+    ["Huang", "HUANG"],
+    ["Nvidia", "NVDA"],
+    ["Trump", "TRUMP"],
+    ["China", "CHINA"],
+    ["OpenAI", "OPENAI"],
+    ["a spot SOL ETF", "SOLETF"],
+    ["Tesla", "TSLA"],
   ],
   verbs: [
     ["raise", "HIKE"],
@@ -123,14 +133,18 @@ export const INITIAL_EVENT_LABEL_TABLES: EventLabelTables = {
     ["grow", "GROW"],
     ["meet", "MEET"],
   ],
-  objects: [],
+  objects: [
+    ["the 2028 election", "PRES"],
+    ["Taiwan", "TW"],
+    ["GPT-6", "GPT6"],
+  ],
 };
 
 export function deriveEventLabel(
   event: EventLabelEvent,
   options: EventLabelOptions,
 ): EventLabelResult {
-  return deriveEventLabelWithTables(INITIAL_EVENT_LABEL_TABLES, event, options);
+  return deriveEventLabelWithTables(EVENT_LABEL_TABLES, event, options);
 }
 
 /** Not exported from the package. */
@@ -169,11 +183,7 @@ export function checkEventQuestion(
   event: EventLabelEvent,
   options: Pick<EventLabelOptions, "tickerOf">,
 ): { ok: true } | { ok: false; refusal: EventLabelRefusal } {
-  return checkEventQuestionWithTables(
-    INITIAL_EVENT_LABEL_TABLES,
-    event,
-    options,
-  );
+  return checkEventQuestionWithTables(EVENT_LABEL_TABLES, event, options);
 }
 
 /** Not exported from the package. */

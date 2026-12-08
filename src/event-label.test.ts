@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 
 import {
-  INITIAL_EVENT_LABEL_TABLES,
+  EVENT_LABEL_TABLES,
   checkEventQuestion,
   deriveEventLabel,
   deriveEventLabelWithTables,
@@ -578,9 +578,30 @@ describe("event label: the 42 DevNet events", () => {
   });
 });
 
+/** The spec's "Initial tables". */
+const SPEC_INITIAL: EventLabelTables = {
+  subjects: [
+    ["BTC", "BTC"],
+    ["Bitcoin", "BTC"],
+    ["ETH", "ETH"],
+    ["Ethereum", "ETH"],
+    ["SOL", "SOL"],
+    ["Solana", "SOL"],
+    ["the Fed", "FED"],
+    ["the S&P 500", "SPX"],
+  ],
+  verbs: [
+    ["raise", "HIKE"],
+    ["cut", "CUT"],
+    ["hit", "HIT"],
+    ["reach", "HIT"],
+  ],
+  objects: [],
+};
+
 const WITH_ENTRIES: EventLabelTables = {
   subjects: [
-    ...INITIAL_EVENT_LABEL_TABLES.subjects,
+    ...SPEC_INITIAL.subjects,
     ["gold", "GOLD"],
     ["US CPI inflation", "CPI"],
     ["Jensen Huang", "HUANG"],
@@ -592,7 +613,7 @@ const WITH_ENTRIES: EventLabelTables = {
     ["Tesla", "TSLA"],
   ],
   verbs: [
-    ...INITIAL_EVENT_LABEL_TABLES.verbs,
+    ...SPEC_INITIAL.verbs,
     ["be ousted as", "OUT"],
     ["get fired from", "OUT"],
     ["win", "WIN"],
@@ -602,7 +623,7 @@ const WITH_ENTRIES: EventLabelTables = {
     ["deliver", "DELIV"],
   ],
   objects: [
-    ...INITIAL_EVENT_LABEL_TABLES.objects,
+    ...SPEC_INITIAL.objects,
     ["the 2028 election", "PRES"],
     ["Taiwan", "TW"],
     ["GPT-6", "GPT6"],
@@ -796,7 +817,7 @@ describe("event label: constructed questions", () => {
   it.each(CONSTRUCTED)(
     "%s [%s] → %s with the initial tables",
     (q, s, initial) => {
-      expect(outcome(derive(INITIAL_EVENT_LABEL_TABLES, q, s))).toBe(initial);
+      expect(outcome(derive(SPEC_INITIAL, q, s))).toBe(initial);
     },
   );
 
@@ -807,36 +828,37 @@ describe("event label: constructed questions", () => {
     },
   );
 
-  it("deriveEventLabel uses the initial tables", () => {
-    for (const [q, s, initial] of CONSTRUCTED) {
+  it("deriveEventLabel ships every entry the spec lists", () => {
+    for (const [q, s, , withEntries] of CONSTRUCTED) {
       const r = deriveEventLabel(
         { eventId: 1, question: q, settlementMs: ms(s) },
         { tickerOf, today: TODAY },
       );
-      expect(outcome(r)).toBe(initial);
+      expect(outcome(r)).toBe(withEntries);
+    }
+  });
+
+  it("the shipped tables start with the spec's initial tables, in order", () => {
+    for (const key of ["subjects", "verbs", "objects"] as const) {
+      expect(
+        EVENT_LABEL_TABLES[key].slice(0, SPEC_INITIAL[key].length),
+      ).toEqual(SPEC_INITIAL[key]);
+      for (const entry of WITH_ENTRIES[key]) {
+        expect(EVENT_LABEL_TABLES[key]).toContainEqual(entry);
+      }
     }
   });
 
   it("adding table entries changes no existing structured label", () => {
     for (const [q, s] of CONSTRUCTED) {
-      const before = derive(INITIAL_EVENT_LABEL_TABLES, q, s);
+      const before = derive(SPEC_INITIAL, q, s);
       if (before.ok) expect(derive(WITH_ENTRIES, q, s)).toEqual(before);
     }
   });
 
   it("tells the two same-day BTC questions apart by id (rule 6)", () => {
-    const a = derive(
-      INITIAL_EVENT_LABEL_TABLES,
-      CONSTRUCTED[3][0],
-      CONSTRUCTED[3][1],
-      40,
-    );
-    const b = derive(
-      INITIAL_EVENT_LABEL_TABLES,
-      CONSTRUCTED[4][0],
-      CONSTRUCTED[4][1],
-      41,
-    );
+    const a = derive(SPEC_INITIAL, CONSTRUCTED[3][0], CONSTRUCTED[3][1], 40);
+    const b = derive(SPEC_INITIAL, CONSTRUCTED[4][0], CONSTRUCTED[4][1], 41);
     expect(
       disambiguateEventLabels([
         { eventId: 40, label: a.label },
@@ -876,8 +898,8 @@ const SHIPPED_VERBS: [string, string][] = [
   ["Will the Fed get fired from the board by June 30, 2027?", "FED|OUT|JUN30"],
   ["Will the Fed resign as regulator by June 30, 2027?", "FED|OUT|JUN30"],
   ["Will the Fed step down as regulator by June 30, 2027?", "FED|OUT|JUN30"],
-  ["Will BTC win the 2028 election?", "BTC|WIN|JUL1"],
-  ["Will BTC lose the 2028 election?", "BTC|LOSE|JUL1"],
+  ["Will BTC win the 2028 election?", "BTC|WIN-PRES|JUL1"],
+  ["Will BTC lose the 2028 election?", "BTC|LOSE-PRES|JUL1"],
   ["Will the Fed be elected by June 30, 2027?", "FED|ELECTED|JUN30"],
   ["Will the Fed be impeached by June 30, 2027?", "FED|IMPEACHED|JUN30"],
   ["Will ETH release Pectra by June 30, 2027?", "ETH|SHIP|JUN30"],
@@ -909,7 +931,7 @@ const SHIPPED_VERBS: [string, string][] = [
 describe("event label: shipped verbs", () => {
   it.each(SHIPPED_VERBS)("%s → %s", (question, label) => {
     expect(
-      derive(INITIAL_EVENT_LABEL_TABLES, question, "2027-07-01T00:00Z").label,
+      derive(EVENT_LABEL_TABLES, question, "2027-07-01T00:00Z").label,
     ).toBe(label);
   });
 
@@ -917,12 +939,12 @@ describe("event label: shipped verbs", () => {
     const covered = new Set(
       SHIPPED_VERBS.map(([q]) => {
         const text = q.toLowerCase();
-        return INITIAL_EVENT_LABEL_TABLES.verbs
+        return EVENT_LABEL_TABLES.verbs
           .filter(([v]) => text.includes(` ${v.toLowerCase()} `))
           .map(([v]) => v);
       }).flat(),
     );
-    for (const [verb] of INITIAL_EVENT_LABEL_TABLES.verbs.slice(4)) {
+    for (const [verb] of EVENT_LABEL_TABLES.verbs.slice(4)) {
       expect(covered).toContain(verb);
     }
   });
@@ -930,7 +952,8 @@ describe("event label: shipped verbs", () => {
 
 describe("event label: tables", () => {
   it.each([
-    ["initial", INITIAL_EVENT_LABEL_TABLES],
+    ["spec initial", SPEC_INITIAL],
+    ["shipped", EVENT_LABEL_TABLES],
     ["with entries", WITH_ENTRIES],
   ] as const)("every %s code is one word", (_name, tables) => {
     for (const [, code] of [
@@ -1169,7 +1192,7 @@ describe("checkEventQuestion: a new event's question (WebAdmin)", () => {
     expect(
       check("Will the S&P 500 close above 7,200 on Dec. 31?", null),
     ).toEqual({ ok: true });
-    expect(check("Will gold close above $3,000 on Dec. 31?", null)).toEqual({
+    expect(check("Will silver close above $30 on Dec. 31?", null)).toEqual({
       ok: false,
       refusal: { kind: "Subject" },
     });
@@ -1193,7 +1216,7 @@ describe("event label: rule 5 and DATE", () => {
   it("shows EV{id} when no words are left", () => {
     expect(
       derive(
-        INITIAL_EVENT_LABEL_TABLES,
+        SPEC_INITIAL,
         "Will the end be at the end?",
         "2026-12-09T00:00Z",
         77,
@@ -1204,7 +1227,7 @@ describe("event label: rule 5 and DATE", () => {
   it("compresses comparisons and numbers in a non-fitting question", () => {
     expect(
       derive(
-        INITIAL_EVENT_LABEL_TABLES,
+        SPEC_INITIAL,
         "Will gold close above $3,000 on Dec. 31?",
         "2026-12-31T21:00Z",
       ).label,
@@ -1214,7 +1237,7 @@ describe("event label: rule 5 and DATE", () => {
   it("keeps the settlement day without a deadline phrase", () => {
     expect(
       derive(
-        INITIAL_EVENT_LABEL_TABLES,
+        SPEC_INITIAL,
         "Will BTC be above $60,000 at 00:00 UTC on January 1, 2027?",
         "2027-01-01T00:00Z",
       ).label,
@@ -1224,7 +1247,7 @@ describe("event label: rule 5 and DATE", () => {
   it("keeps a bare day or year after `and` / `or`", () => {
     expect(
       derive(
-        INITIAL_EVENT_LABEL_TABLES,
+        SPEC_INITIAL,
         "Will BTC be above $100,000 on Dec. 30 or Dec. 31, 2026?",
         "2026-12-31T21:00Z",
       ).label,
@@ -1236,9 +1259,9 @@ describe("event label: rule 5 and DATE", () => {
       "Will ETH hit $10K by 31 December 2026?",
       "Will ETH hit $10K by December 31, 2026?",
     ]) {
-      expect(
-        derive(INITIAL_EVENT_LABEL_TABLES, q, "2027-01-01T00:00Z").label,
-      ).toBe("ETH|HIT10K|DEC31");
+      expect(derive(SPEC_INITIAL, q, "2027-01-01T00:00Z").label).toBe(
+        "ETH|HIT10K|DEC31",
+      );
     }
   });
 

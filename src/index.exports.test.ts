@@ -533,7 +533,7 @@ describe("public barrel: event label", () => {
     ).toEqual(["A #1", "A #2"]);
     expect(
       barrel.checkEventQuestion(
-        { ...event, question: "Will gold rise?" },
+        { ...event, question: "Will silver rise?" },
         { tickerOf: () => undefined },
       ),
     ).toEqual({ ok: false, refusal: { kind: "Subject" } });
