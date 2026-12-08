@@ -851,6 +851,83 @@ describe("event label: constructed questions", () => {
   });
 });
 
+/** One vector per shipped verb beyond the spec's initial four. */
+const SHIPPED_VERBS: [string, string][] = [
+  [
+    "Will the Fed hike 25bp at the January 27, 2027 FOMC meeting?",
+    "FED|HIKE25|JUL1",
+  ],
+  [
+    "Will the Fed lower rates at the January 27, 2027 FOMC meeting?",
+    "FED|CUT|JUL1",
+  ],
+  [
+    "Will the Fed hold rates at the January 27, 2027 FOMC meeting?",
+    "FED|HOLD|JUL1",
+  ],
+  ["Will the Fed pause at the January 27, 2027 FOMC meeting?", "FED|HOLD|JUL1"],
+  ["Will BTC touch $150K by June 30, 2027?", "BTC|HIT150K|JUN30"],
+  ["Will BTC drop to $50K by June 30, 2027?", "BTC|DROP50K|JUN30"],
+  ["Will BTC fall to $50K by June 30, 2027?", "BTC|DROP50K|JUN30"],
+  ["Will SOL dip to $90 by June 30, 2027?", "SOL|DROP90|JUN30"],
+  ["Will ETH flip BTC by June 30, 2027?", "ETH|FLIP|JUN30"],
+  ["Will the Fed be ousted as regulator by June 30, 2027?", "FED|OUT|JUN30"],
+  ["Will the Fed be fired as regulator by June 30, 2027?", "FED|OUT|JUN30"],
+  ["Will the Fed get fired from the board by June 30, 2027?", "FED|OUT|JUN30"],
+  ["Will the Fed resign as regulator by June 30, 2027?", "FED|OUT|JUN30"],
+  ["Will the Fed step down as regulator by June 30, 2027?", "FED|OUT|JUN30"],
+  ["Will BTC win the 2028 election?", "BTC|WIN|JUL1"],
+  ["Will BTC lose the 2028 election?", "BTC|LOSE|JUL1"],
+  ["Will the Fed be elected by June 30, 2027?", "FED|ELECTED|JUN30"],
+  ["Will the Fed be impeached by June 30, 2027?", "FED|IMPEACHED|JUN30"],
+  ["Will ETH release Pectra by June 30, 2027?", "ETH|SHIP|JUN30"],
+  ["Will SOL launch Firedancer by June 30, 2027?", "SOL|SHIP|JUN30"],
+  ["Will ETH ship Pectra by June 30, 2027?", "ETH|SHIP|JUN30"],
+  ["Will the Fed announce QE by June 30, 2027?", "FED|ANNOUNCE|JUN30"],
+  ["Will the Fed be approved by June 30, 2027?", "FED|APPROVED|JUN30"],
+  ["Will the Fed approve a merger by June 30, 2027?", "FED|APPROVE|JUN30"],
+  ["Will the Fed ban stablecoins by June 30, 2027?", "FED|BAN|JUN30"],
+  ["Will the Fed pass a rule by June 30, 2027?", "FED|PASS|JUN30"],
+  ["Will the Fed sign a deal by June 30, 2027?", "FED|SIGN|JUN30"],
+  ["Will the Fed acquire a bank by June 30, 2027?", "FED|ACQUIRE|JUN30"],
+  ["Will the Fed go public by June 30, 2027?", "FED|IPO|JUN30"],
+  ["Will SOL list on Nasdaq by June 30, 2027?", "SOL|LIST|JUN30"],
+  ["Will SOL be listed on Nasdaq by June 30, 2027?", "SOL|LIST|JUN30"],
+  ["Will the Fed default on its debt by June 30, 2027?", "FED|DEFAULT|JUN30"],
+  ["Will the Fed invade a market by June 30, 2027?", "FED|INVADE|JUN30"],
+  [
+    "Will ETH deliver more than 2 million blocks by June 30, 2027?",
+    "ETH|DELIV>2M|JUN30",
+  ],
+  [
+    "Will the S&P 500 grow more than 10% by June 30, 2027?",
+    "SPX|GROW>10%|JUN30",
+  ],
+  ["Will the Fed meet the ECB by June 30, 2027?", "FED|MEET|JUN30"],
+];
+
+describe("event label: shipped verbs", () => {
+  it.each(SHIPPED_VERBS)("%s → %s", (question, label) => {
+    expect(
+      derive(INITIAL_EVENT_LABEL_TABLES, question, "2027-07-01T00:00Z").label,
+    ).toBe(label);
+  });
+
+  it("has a vector for every shipped verb", () => {
+    const covered = new Set(
+      SHIPPED_VERBS.map(([q]) => {
+        const text = q.toLowerCase();
+        return INITIAL_EVENT_LABEL_TABLES.verbs
+          .filter(([v]) => text.includes(` ${v.toLowerCase()} `))
+          .map(([v]) => v);
+      }).flat(),
+    );
+    for (const [verb] of INITIAL_EVENT_LABEL_TABLES.verbs.slice(4)) {
+      expect(covered).toContain(verb);
+    }
+  });
+});
+
 describe("event label: tables", () => {
   it.each([
     ["initial", INITIAL_EVENT_LABEL_TABLES],
