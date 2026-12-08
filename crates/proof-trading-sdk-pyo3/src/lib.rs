@@ -655,6 +655,31 @@ fn classify_error_name(code: u32, log: Option<&str>) -> Option<&'static str> {
     core_sdk::decode_exec_error_kind(code, log).map(|kind| kind.name())
 }
 
+/// Encode the pending-deposits cursor: `signature` (exactly 64 bytes), then
+/// `top_index` and `inner_index` as big-endian `u16`, `0xffff` for an absent
+/// inner index. Raises `ValueError` for a signature of another length.
+#[pyfunction]
+fn deposit_cursor_bytes<'py>(
+    py: Python<'py>,
+    signature: &[u8],
+    top_index: u16,
+    inner_index: Option<u16>,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let signature = signature
+        .try_into()
+        .map_err(|_| PyValueError::new_err("solana_tx_sig must be exactly 64 bytes"))?;
+    Ok(PyBytes::new(
+        py,
+        &core_sdk::reads::deposit_cursor_bytes(
+            signature,
+            core_sdk::types::DepositLocator {
+                top_index,
+                inner_index,
+            },
+        ),
+    ))
+}
+
 /// Native Python extension module for proof-trading-sdk (internal name: _native).
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -679,6 +704,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(encode_action, m)?)?;
     m.add_function(wrap_pyfunction!(decode_action, m)?)?;
     m.add_function(wrap_pyfunction!(decode_tx, m)?)?;
+    m.add_function(wrap_pyfunction!(deposit_cursor_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(decode_finalized_account, m)?)?;
     m.add_function(wrap_pyfunction!(decode_finalized_agent_authorization, m)?)?;
     m.add_function(wrap_pyfunction!(decode_finalized_recent_nonces, m)?)?;

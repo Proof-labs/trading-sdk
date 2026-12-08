@@ -37,6 +37,26 @@ fn arr64(bytes: &[u8], what: &str) -> Result<[u8; 64], JsError> {
         .map_err(|_| JsError::new(&format!("{what} must be exactly 64 bytes")))
 }
 
+/// Encode the pending-deposits cursor: `signature` (exactly 64 bytes), then
+/// `top_index` and `inner_index` as big-endian `u16`, `0xffff` for an absent
+/// inner index. See `reads::deposit_cursor_bytes`.
+#[wasm_bindgen]
+pub fn deposit_cursor_bytes(
+    signature: &[u8],
+    top_index: u16,
+    inner_index: Option<u16>,
+) -> Result<Vec<u8>, JsError> {
+    let signature = arr64(signature, "solanaTxSig")?;
+    Ok(reads::deposit_cursor_bytes(
+        &signature,
+        core_sdk::types::DepositLocator {
+            top_index,
+            inner_index,
+        },
+    )
+    .to_vec())
+}
+
 /// Encode a structured action payload (a JS object with the core's snake_case
 /// field names) into authoritative MessagePack wire bytes, via the core's
 /// `encode_payload_dyn`. The returned bytes match `rmp-serde` — and therefore

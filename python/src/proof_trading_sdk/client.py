@@ -24,6 +24,7 @@ from proof_trading_sdk._native import (
     chain_id_from_string,
     decode_open_orders,
     decode_account_view,
+    deposit_cursor_bytes,
     generate_keypair,
     pubkey_to_owner,
     reject_floats,
@@ -1613,21 +1614,17 @@ class ExchangeClient:
         }
 
     def _deposit_cursor(self, value: t.Any) -> str | None:
-        """The route's pending-deposits cursor from the view's last scanned
-        identity: hex of ``solana_tx_sig(64) || top_index(2 BE) ||
-        inner_index(2 BE)``, ``0xFFFF`` for an absent inner index."""
+        """Encode the last scanned transfer identity for the next request."""
         if value is None:
             return None
         if not isinstance(value, dict):
             raise CodecError("bridge decode: next_cursor (expected a field map)")
         locator = self._bridge_locator(value.get("locator"))
-        inner = locator["inner_index"]
-        identity = (
-            self._bridge_bytes(value.get("solana_tx_sig"), 64, "solana_tx_sig")
-            + locator["top_index"].to_bytes(2, "big")
-            + (0xFFFF if inner is None else inner).to_bytes(2, "big")
-        )
-        return identity.hex()
+        return deposit_cursor_bytes(
+            self._bridge_bytes(value.get("solana_tx_sig"), 64, "solana_tx_sig"),
+            locator["top_index"],
+            locator["inner_index"],
+        ).hex()
 
     def market_stats(self, markets: t.Sequence[int]) -> MarketStatsResponse:
         """Indexed rolling 24-hour statistics; numeric strings/nulls retain exact meaning."""

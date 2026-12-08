@@ -132,6 +132,12 @@ def bridge_message_preimage(fields: dict[str, Any]) -> bytes:
     ``payout_record``, ``deposit`` or ``pause_bridge``."""
     ...
 
+def deposit_cursor_bytes(
+    signature: bytes, top_index: int, inner_index: int | None
+) -> bytes:
+    """Encode the transfer identity for the pending-deposits cursor."""
+    ...
+
 def admin_proposal_content_hash(
     chain_id: bytes,
     proposal_id: int,

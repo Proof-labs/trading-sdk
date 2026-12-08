@@ -5,12 +5,29 @@ exhausted page. Mirrors the TS `wire-reads.test.ts` bridge sections.
 from __future__ import annotations
 
 import base64
+import json
+from pathlib import Path
 
 import httpx
 import msgpack
+import pytest
 
+from proof_trading_sdk._native import deposit_cursor_bytes
 from proof_trading_sdk.client import ExchangeClient
 from proof_trading_sdk.errors import CodecError
+
+# conformance/deposit-cursor.json, shared with the Rust and TypeScript tests.
+_CURSOR_CASES = json.loads(
+    (Path(__file__).parents[2] / "conformance/deposit-cursor.json").read_text()
+)["cases"]
+_NO_INNER_INDEX = next(case for case in _CURSOR_CASES if case["name"] == "no_inner_index")
+
+
+@pytest.mark.parametrize("case", _CURSOR_CASES, ids=[case["name"] for case in _CURSOR_CASES])
+def test_native_deposit_cursor_matches_shared_vector(case):
+    assert deposit_cursor_bytes(
+        bytes.fromhex(case["signature_hex"]), case["top_index"], case["inner_index"]
+    ) == bytes.fromhex(case["cursor_hex"])
 
 
 def _client(handler) -> ExchangeClient:
@@ -216,14 +233,21 @@ class TestPendingWithdrawals:
 
 
 class TestPendingDeposits:
-    def test_decodes_one_page_and_returns_the_cursor_in_route_form(self):
+    def test_decodes_one_page_encodes_the_cursor_and_reads_the_second_page(self):
+        signature = bytes.fromhex(_NO_INNER_INDEX["signature_hex"])
+        top_index = _NO_INNER_INDEX["top_index"]
+
         def handler(request: httpx.Request) -> httpx.Response:
             assert request.url.path == "/v2/bridge/pending-deposits"
+            if "cursor" in request.url.params:
+                # The second request carries the first page's cursor unchanged.
+                assert request.url.params["cursor"] == _NO_INNER_INDEX["cursor_hex"]
+                return _view({"rows": []})
             return _view(
                 {
                     "rows": [
                         {
-                            "solana_tx_sig": b"\x99" * 64,
+                            "solana_tx_sig": signature,
                             "locator": {"top_index": 2, "inner_index": 5},
                             "votes": [{
                                 "voter": b"\x11" * 32, "registry_epoch": 3,
@@ -234,21 +258,25 @@ class TestPendingDeposits:
                         }
                     ],
                     "next_cursor": {
-                        "solana_tx_sig": b"\x99" * 64,
-                        "locator": {"top_index": 2, "inner_index": None},
+                        "solana_tx_sig": signature,
+                        "locator": {"top_index": top_index, "inner_index": None},
                     },
                 }
             )
 
-        page = _client(handler).pending_deposits()
+        client = _client(handler)
+        page = client.pending_deposits()
         row = page["rows"][0]
-        assert row["solana_tx_sig"] == b"\x99" * 64
+        assert row["solana_tx_sig"] == signature
         assert row["locator"] == {"top_index": 2, "inner_index": 5}
         assert row["votes"][0]["amount_micro_usdc"] == 1_000_000
         assert row["votes"][0]["signed_at_ms"] == 1_700_000_000_456
-        # The last scanned identity: the transfer signature, then the top
-        # index (0x0002) and an absent inner index (0xFFFF), big-endian.
-        assert page["next_cursor"] == "99" * 64 + "0002ffff"
+        # The cursor is the route's form of the last scanned transfer.
+        assert page["next_cursor"] == _NO_INNER_INDEX["cursor_hex"]
+        assert client.pending_deposits(cursor=page["next_cursor"]) == {
+            "rows": [],
+            "next_cursor": None,
+        }
 
     def test_decodes_the_exhausted_page(self):
         def handler(request: httpx.Request) -> httpx.Response:
