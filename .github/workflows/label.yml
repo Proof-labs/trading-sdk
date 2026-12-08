@@ -5,7 +5,7 @@ name: label PR
 # repo defines in `.github/label-rules.json`.
 #
 # Runs on pull_request_target, so the workflow definition, the checkout and
-# every piece of executed code come from the base branch — a pull request
+# every piece of executed code come from the base branch, a pull request
 # cannot rewrite its own labeller. The PR contributes only data: its body
 # (read through the API). `edited` is included so adding or changing a closing
 # keyword in the body re-runs the rule.

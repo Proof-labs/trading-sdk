@@ -40,6 +40,73 @@ afterEach(() => {
 });
 
 describe("external async signer", () => {
+  it("refuses order fields the client cannot snapshot faithfully", async () => {
+    const client = external();
+    const signRaw = vi.fn();
+    client.setExternalSigner({ publicKey, signRaw });
+    const market = { market: 3, side: Side.Sell, quantity: 1n };
+    const single = Object.defineProperty({ ...market }, "reduceOnly", {
+      value: true,
+    });
+    await expect(client.marketOrder(single)).rejects.toThrow(
+      "Cannot copy order field: reduceOnly",
+    );
+    await expect(
+      client.signTx({
+        type: "MarketOrder",
+        data: Object.defineProperty(
+          { ...market, owner: pubkeyToOwner(publicKey) },
+          "reduceOnly",
+          { value: true },
+        ),
+      }),
+    ).rejects.toThrow("Cannot copy order field: reduceOnly");
+    const reduceOnlyEntry = Object.defineProperty(
+      { ...market, kind: "market" as const },
+      "reduceOnly",
+      { value: true },
+    );
+    await expect(client.placeOrders([reduceOnlyEntry])).rejects.toThrow(
+      "Cannot copy order field: reduceOnly",
+    );
+    const entry = Object.defineProperty(
+      { ...market, kind: "market" as const },
+      "maxSlippageBps",
+      { value: 50 },
+    );
+    await expect(client.placeOrders([entry])).rejects.toThrow(
+      "Cannot copy order field: maxSlippageBps",
+    );
+    const entries = [entry];
+    Object.defineProperty(entries, "map", { value: () => [{ ...market }] });
+    await expect(client.placeOrders(entries)).rejects.toThrow(
+      "Order inputs must use dense arrays",
+    );
+    expect(signRaw).not.toHaveBeenCalled();
+  });
+
+  it("rejects unsupported order fields before signing or submitting", async () => {
+    const httpTransport = vi.fn();
+    const client = new ExchangeClient({
+      chainId: "exchange-devnet-1",
+      httpTransport,
+    });
+    const signRaw = vi.fn();
+    client.setExternalSigner({ publicKey, signRaw });
+    const data = {
+      owner: pubkeyToOwner(publicKey),
+      market: 3,
+      side: Side.Sell,
+      quantity: 1n,
+      maxSlippageBps: 50,
+    };
+    await expect(
+      client.submitTx({ type: "MarketOrder", data }),
+    ).rejects.toThrow("Unsupported MarketOrder field: maxSlippageBps");
+    expect(signRaw).not.toHaveBeenCalled();
+    expect(httpTransport).not.toHaveBeenCalled();
+  });
+
   it("matches loaded-key bytes for fixed chain/action/nonce and reserves concurrent nonces", async () => {
     vi.spyOn(Date, "now").mockReturnValue(1_754_000_000_000);
     const client = external();

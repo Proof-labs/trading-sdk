@@ -137,6 +137,82 @@ describe("codec-adapter order lists", () => {
     });
   });
 
+  it("rejects unsupported single-order fields", () => {
+    const owner = new Uint8Array(20);
+    const order = { owner, market: 1, quantity: 1n, side: Side.Buy };
+    const market = { ...order, maxSlippageBps: 50 };
+    const limit = { ...order, price: 10n, postonly: true };
+    expect(() => toWasmFields({ type: "MarketOrder", data: market })).toThrow(
+      "Unsupported MarketOrder field: maxSlippageBps",
+    );
+    expect(() => toWasmFields({ type: "PlaceOrder", data: limit })).toThrow(
+      "Unsupported PlaceOrder field: postonly",
+    );
+  });
+
+  it("rejects fields belonging to another order kind in a batch", () => {
+    const owner = new Uint8Array(20);
+    const limit = { market: 1, quantity: 1n, side: Side.Buy, price: 10n };
+    const market = { ...limit, kind: "market" as const };
+    expect(() =>
+      toWasmFields({
+        type: "PlaceOrders",
+        data: { owner, orders: [limit, market] },
+      }),
+    ).toThrow("Unsupported PlaceOrders.orders[1] field: price");
+  });
+
+  it("rejects unknown kinds and unsupported trigger limb fields", () => {
+    const owner = new Uint8Array(20);
+    const limit = { market: 1, quantity: 1n, side: Side.Buy, price: 10n };
+    expect(() =>
+      toWasmFields({
+        type: "PlaceOrders",
+        data: { owner, orders: [{ ...limit, kind: "maret" }] },
+      } as never),
+    ).toThrow("Unsupported PlaceOrders.orders[0] kind: maret");
+    expect(() =>
+      toWasmFields({
+        type: "PlaceOrders",
+        data: { owner, orders: [{ ...limit, worstPrice: 9n }] },
+      } as never),
+    ).toThrow("Unsupported PlaceOrders.orders[0] field: worstPrice");
+    const stopLoss = {
+      triggerPrice: 9n,
+      maxSlippageBps: 50,
+      max_slippage_bps: 500,
+    };
+    expect(() =>
+      toWasmFields({
+        type: "PlaceOrder",
+        data: { ...limit, owner, stopLoss },
+      } as never),
+    ).toThrow("Unsupported PlaceOrder.stopLoss field: max_slippage_bps");
+    expect(() =>
+      toWasmFields({
+        type: "PlaceOrders",
+        data: {
+          owner,
+          orders: [
+            {
+              market: 1,
+              quantity: 1n,
+              side: Side.Buy,
+              kind: "market",
+              takeProfit: {
+                triggerPrice: 11n,
+                maxSlippageBps: 50,
+                clientTriggerID: 1n,
+              },
+            },
+          ],
+        },
+      } as never),
+    ).toThrow(
+      "Unsupported PlaceOrders.orders[0].takeProfit field: clientTriggerID",
+    );
+  });
+
   it("reads a list of one market entry back as a MarketOrder", () => {
     const entry = {
       market: 3,

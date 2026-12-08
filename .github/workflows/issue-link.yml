@@ -1,0 +1,41 @@
+name: issue link
+
+# Says whether a pull request links the GitHub issue it works on (the feature
+# workflow on GitHub Issues, ProofOfBrain → workflows/feature-workflow-on-
+# github-issues.md). ADVISORY: it reports a notice or a warning and never
+# fails, so do not add it to required status checks.
+#
+# Exempt: promotions (dev → main), back-merges (main into dev), dependency
+# bumps (Dependabot, Renovate, or a deps title) and reverts. Routine work can
+# tick "No issue, small change" in the template instead of linking.
+#
+# Self-contained on purpose: public repositories cannot call a reusable
+# workflow in the private Proof-labs/.github, so the sync copies this file and
+# its script into every repository, like label.yml. The built-in token only,
+# read-only; the pull request body is read from the event file, never passed
+# on a command line.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: issue-link-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  issue-link:
+    name: issue link
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: self-test
+        run: python3 .github/scripts/issue_link_test.py
+      - name: report (advisory, never blocks)
+        run: python3 .github/scripts/issue_link.py
