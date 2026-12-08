@@ -356,6 +356,9 @@ function parseQuestion(
 
   const p = afterWill.slice(subject.length).trimStart();
   const sub = subject.code;
+  // A number the grammar cannot read whole (`1e5`, `$80_000`) would be
+  // dropped from the label, so the question has no structured label.
+  if (unreadableNumber(p)) return refuse({ kind: "Predicate" });
 
   // be/close + comparison + number.
   const cmp = TOPIC_COMPARISON.exec(p);
@@ -423,6 +426,18 @@ function refuse(refusal: EventLabelRefusal): Parse<never> {
   return { ok: false, refusal };
 }
 
+/** Whether `text` has a word starting with a digit (or `$` and a digit)
+ *  that is not a whole number, a time or an ordinal day. */
+function unreadableNumber(text: string): boolean {
+  for (const raw of text.split(" ")) {
+    const word = raw.replace(/^\(/, "").replace(/[?,.;:!)]+$/, "");
+    if (!/^\$?\d/.test(word)) continue;
+    if (TIME_TOKEN.test(word) || ORDINAL_TOKEN.test(word)) continue;
+    if (!WHOLE_NUMBER.test(word)) return true;
+  }
+  return false;
+}
+
 /** Longest table entry that `text` starts with, ending on a word boundary. */
 function longestMatch(
   table: readonly (readonly [string, string])[],
@@ -441,11 +456,14 @@ function longestMatch(
 
 /** A second number joined by `or`, or by `and` outside a range. */
 function secondNumber(text: string): EventLabelRefusal | null {
-  // After `or` / `and`, any number other than a bare day (1-31) or a
-  // four-digit year is a second condition.
+  // After `or` / `and`, a comparison phrase, or any number other than a
+  // bare day (1-31) or a four-digit year, is a second condition.
   const joiner = JOINERS.exec(text);
   if (!joiner) return null;
   const after = text.slice(joiner.index + joiner[0].length);
+  if (ANY_COMPARISON.test(after)) {
+    return { kind: "Or", word: joiner[1] as "or" | "and" };
+  }
   for (const m of after.matchAll(UNIT_NUMBERS)) {
     const bare = !m[2] && !m[4] && !m[5] && /^\d+$/.test(m[3]);
     const n = bare ? Number(m[3]) : NaN;
@@ -470,7 +488,7 @@ interface Dec {
  *  that (`1e5`, `1.2.3`, `1,2345`) is not a number. Capture groups: dollar,
  *  int, frac, unit. */
 const NUMBER_SRC =
-  "(\\$)?(\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.(\\d+))?(%|\\s?(?:bp|million|billion|[kmb])(?![a-z]))?(?![a-z0-9]|[.,]\\d)";
+  "(\\$)?(\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.(\\d+))?(\\s?(?:%|(?:bp|million|billion|[kmb])(?![a-z])))?(?=$|[\\s?;:!)]|[.,](?!\\d))";
 
 const RANGE_SRC = `between (${NUMBER_SRC}) and (${NUMBER_SRC})`;
 
@@ -483,6 +501,9 @@ const VERB_COMPARISON = new RegExp(
   `^(${VERB_COMPARISONS.map(([p]) => p).join("|")}) (${NUMBER_SRC})`,
 );
 const JOINERS = /\b(or|and)\b/;
+const ANY_COMPARISON = new RegExp(`\\b(?:${ANY_COMPARISON_SRC})\\b`);
+const TIME_TOKEN = /^\d{1,2}:\d{2}(?::\d{2})?$/;
+const ORDINAL_TOKEN = /^\d{1,2}(?:st|nd|rd|th)$/;
 const UNIT_NUMBERS = new RegExp(`(?<![a-z0-9.,:])(${NUMBER_SRC})`, "g");
 const FALLBACK_COMPARISON = new RegExp(
   `\\b(?:(?:be|close) )?(${ANY_COMPARISON_SRC}) (?=\\$?\\d)`,

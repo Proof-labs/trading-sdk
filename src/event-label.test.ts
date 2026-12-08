@@ -884,6 +884,10 @@ describe("event label: tables", () => {
       "Will BTC be above $80,000 or 90,000 on Dec. 31?",
       "Will BTC be above $100,000 or the S&P 500 close below 7,000 on Dec. 31?",
       "Will BTC be above $80,000 or 90000 on Dec. 31?",
+      "Will BTC be above $80,000 or below 1000?",
+      "Will BTC be above $80,000 and below 20?",
+      "Will ETH hit $1e5?",
+      "Will the Fed cut between 25bp and 1e5bp at the January 27, 2027 FOMC meeting?",
     ]) {
       expect(derive(WITH_ENTRIES, q, "2026-12-31T21:00Z").ok).toBe(false);
     }
@@ -1059,9 +1063,17 @@ describe("checkEventQuestion: a new event's question (WebAdmin)", () => {
       "Will BTC be above $1e5 on Dec. 31?",
       "Will BTC be above $1.2.3 on Dec. 31?",
       "Will BTC be above $1,2345 on Dec. 31?",
+      "Will BTC be above $80_000 on Dec. 31?",
     ]) {
       expect(check(q).ok).toBe(false);
     }
+  });
+
+  it("reads a spaced percent sign as a rate", () => {
+    expect(check("Will BTC be above 80,000 % on Dec. 31?")).toMatchObject({
+      ok: false,
+      refusal: { kind: "RuleMismatch", part: "number" },
+    });
   });
 
   it("reads a spaced multiplier", () => {
