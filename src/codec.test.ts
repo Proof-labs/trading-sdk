@@ -321,11 +321,6 @@ describe("codec v1 all action types", () => {
       data: { market: 1, owner: OWNER, side: Side.Sell, quantity: 5n },
     },
     {
-      type: "Deposit",
-      data: { owner: OWNER, amount: 1000000n, signer: SIGNER },
-    },
-    { type: "Withdraw", data: { owner: OWNER, amount: 500n, signer: SIGNER } },
-    {
       type: "WithdrawRequest",
       data: {
         owner: OWNER,
@@ -536,8 +531,8 @@ describe("codec v1 all action types", () => {
       [257, 1n],
       [1.5, 1n],
       [-1, 1n],
-      [ActionType.Deposit, -1n],
-      [ActionType.Deposit, 2n ** 64n + 7n],
+      [ActionType.WithdrawRequest, -1n],
+      [ActionType.WithdrawRequest, 2n ** 64n + 7n],
     ] as const) {
       expect(() =>
         signEnvelopeFromPayload(
@@ -620,16 +615,16 @@ describe("codec v1 all action types", () => {
 
   it("round-trips ProposeAdminAction with UpdateAuthoritySet, add and remove", () => {
     const cases: Array<{
-      domain: "Custody" | "Relayer";
+      domain: "Oracle";
       add: Uint8Array[];
       remove: Uint8Array[];
     }> = [
       {
-        domain: "Custody",
+        domain: "Oracle",
         add: [new Uint8Array(20).fill(0xb2)],
         remove: [],
       },
-      { domain: "Relayer", add: [], remove: [new Uint8Array(20).fill(0xc3)] },
+      { domain: "Oracle", add: [], remove: [new Uint8Array(20).fill(0xc3)] },
     ];
     for (const value of cases) {
       const action: Action = {
@@ -783,8 +778,12 @@ describe("codec v2 signing", () => {
   it("signature verifies against signing message", () => {
     const { privateKey, publicKey } = generateKeypair();
     const action: Action = {
-      type: "Deposit",
-      data: { owner: OWNER, amount: 1000n, signer: SIGNER },
+      type: "WithdrawRequest",
+      data: {
+        owner: OWNER,
+        amount: 1000n,
+        solanaDestination: new Uint8Array(32).fill(0x01),
+      },
     };
 
     const bytes = signAndEncode(UNBOUND_CHAIN_ID, action, 5n, privateKey);
@@ -818,14 +817,6 @@ describe("codec v2 signing", () => {
       {
         type: "MarketOrder",
         data: { market: 1, owner: OWNER, side: Side.Sell, quantity: 5n },
-      },
-      {
-        type: "Deposit",
-        data: { owner: OWNER, amount: 1000000n, signer: SIGNER },
-      },
-      {
-        type: "Withdraw",
-        data: { owner: OWNER, amount: 500n, signer: SIGNER },
       },
       {
         type: "WithdrawRequest",
@@ -882,8 +873,12 @@ describe("codec v2 signing", () => {
   it("different seqs produce different signatures", () => {
     const { privateKey } = generateKeypair();
     const action: Action = {
-      type: "Deposit",
-      data: { owner: OWNER, amount: 100n, signer: SIGNER },
+      type: "WithdrawRequest",
+      data: {
+        owner: OWNER,
+        amount: 100n,
+        solanaDestination: new Uint8Array(32).fill(0x01),
+      },
     };
     const a = signAndEncode(UNBOUND_CHAIN_ID, action, 1n, privateKey);
     const b = signAndEncode(UNBOUND_CHAIN_ID, action, 2n, privateKey);
@@ -1091,26 +1086,35 @@ describe("decodeSigningMessage", () => {
   const chainId = chainIdFromString("test-chain");
   const owner = pubkeyToOwner(getPublicKey(generateKeypair().privateKey));
 
-  const deposit: Action = {
-    type: "Deposit",
-    data: { owner, amount: 250_000_000n, signer: owner },
+  const withdrawRequest: Action = {
+    type: "WithdrawRequest",
+    data: {
+      owner,
+      amount: 250_000_000n,
+      solanaDestination: new Uint8Array(32).fill(0x44),
+    },
   };
 
-  it("round-trips the exact signingMessage() bytes for a Deposit", () => {
-    const payload = encodePayloadBytes(deposit);
+  it("round-trips the exact signingMessage() bytes for a WithdrawRequest", () => {
+    const payload = encodePayloadBytes(withdrawRequest);
     const seq = 1_752_000_000_000n;
-    const msg = signingMessage(chainId, ActionType.Deposit, seq, payload);
+    const msg = signingMessage(
+      chainId,
+      ActionType.WithdrawRequest,
+      seq,
+      payload,
+    );
 
     const d = decodeSigningMessage(msg);
 
     expect(Array.from(d.chainId)).toEqual(Array.from(chainId));
-    expect(d.actionType).toBe(ActionType.Deposit);
-    expect(d.actionName).toBe("Deposit");
+    expect(d.actionType).toBe(ActionType.WithdrawRequest);
+    expect(d.actionName).toBe("WithdrawRequest");
     expect(d.seq).toBe(seq);
     expect(Array.from(d.payloadBytes)).toEqual(Array.from(payload));
     expect(d.decodeError).toBeNull();
-    expect(d.action?.type).toBe("Deposit");
-    if (d.action?.type === "Deposit") {
+    expect(d.action?.type).toBe("WithdrawRequest");
+    if (d.action?.type === "WithdrawRequest") {
       expect(d.action.data.amount).toBe(250_000_000n);
       expect(Array.from(d.action.data.owner)).toEqual(Array.from(owner));
     }
@@ -1146,7 +1150,7 @@ describe("decodeSigningMessage", () => {
     // A wire action newer than this SDK build: the envelope fields must
     // still parse so a signer tool can show them, with an honest "cannot
     // decode" instead of a false structural rejection.
-    const payload = encodePayloadBytes(deposit);
+    const payload = encodePayloadBytes(withdrawRequest);
     const msg = signingMessage(chainId, 0xee, 5n, payload);
 
     const d = decodeSigningMessage(msg);
@@ -1162,17 +1166,22 @@ describe("decodeSigningMessage", () => {
 
   it("degrades to action:null when a known type's payload doesn't decode", () => {
     const garbage = new Uint8Array([0xff, 0x00, 0x13, 0x37]);
-    const msg = signingMessage(chainId, ActionType.Deposit, 5n, garbage);
+    const msg = signingMessage(
+      chainId,
+      ActionType.WithdrawRequest,
+      5n,
+      garbage,
+    );
 
     const d = decodeSigningMessage(msg);
 
-    expect(d.actionName).toBe("Deposit");
+    expect(d.actionName).toBe("WithdrawRequest");
     expect(d.action).toBeNull();
     expect(d.decodeError).not.toBeNull();
   });
 
   it("refuses a known action payload with undisplayed trailing fields", () => {
-    const payload = encodePayloadBytes(deposit);
+    const payload = encodePayloadBytes(withdrawRequest);
     const fields = new Decoder({ useBigInt64: true }).decode(payload);
     if (!Array.isArray(fields)) {
       expect.unreachable("expected a positional payload array");
@@ -1183,14 +1192,14 @@ describe("decodeSigningMessage", () => {
     ]);
     const msg = signingMessage(
       chainId,
-      ActionType.Deposit,
+      ActionType.WithdrawRequest,
       5n,
       extendedPayload,
     );
 
     const d = decodeSigningMessage(msg);
 
-    expect(d.actionName).toBe("Deposit");
+    expect(d.actionName).toBe("WithdrawRequest");
     expect(d.action).toBeNull();
     // Refusal is the contract: a non-canonical payload must never surface as a
     // decoded action. The WASM core rejects the extra trailing field at strict
@@ -1242,8 +1251,13 @@ describe("decodeSigningMessage", () => {
   });
 
   it("throws on a wrong domain prefix", () => {
-    const payload = encodePayloadBytes(deposit);
-    const msg = signingMessage(chainId, ActionType.Deposit, 1n, payload);
+    const payload = encodePayloadBytes(withdrawRequest);
+    const msg = signingMessage(
+      chainId,
+      ActionType.WithdrawRequest,
+      1n,
+      payload,
+    );
     msg[0] ^= 0xff;
     expect(() => decodeSigningMessage(msg)).toThrow(/domain prefix/);
   });
@@ -1257,8 +1271,13 @@ describe("decodeSigningMessage", () => {
   it("parses a preimage whose bytes sit at a nonzero offset in a larger buffer", () => {
     // The seq DataView reads through msg.buffer + byteOffset — a subarray
     // view over a bigger allocation must decode identically.
-    const payload = encodePayloadBytes(deposit);
-    const msg = signingMessage(chainId, ActionType.Deposit, 9n, payload);
+    const payload = encodePayloadBytes(withdrawRequest);
+    const msg = signingMessage(
+      chainId,
+      ActionType.WithdrawRequest,
+      9n,
+      payload,
+    );
     const padded = new Uint8Array(msg.length + 8);
     padded.set(msg, 8);
     const view = padded.subarray(8);
@@ -1266,7 +1285,7 @@ describe("decodeSigningMessage", () => {
     const d = decodeSigningMessage(view);
 
     expect(d.seq).toBe(9n);
-    expect(d.action?.type).toBe("Deposit");
+    expect(d.action?.type).toBe("WithdrawRequest");
   });
 });
 

@@ -35,24 +35,24 @@ def test_engine_genesis_vector_matches_typescript_liquidation_reads():
 def test_authority_sets_preserve_addresses_and_order_without_deduplication():
     raw = [[bytes([n]) * 20, [n] * 20] for n in range(6)]
     result = sdk.decode_authorities_snapshot(envelope(raw))
-    # Engine slots 2 (composite feeder), 4 (market parameters) and 5 (scheduled
-    # operations) are retired and dropped.
-    assert result == sdk.AuthoritiesSnapshot(*[[bytes([n]) * 20] * 2 for n in (0, 1, 3)])
-    assert set(asdict(result)) == {"relayer", "oracle", "custody"}
+    # Only engine slot 1 (oracle) is live; the five retired slots are dropped,
+    # whether empty (protocol 20) or not (an earlier node).
+    assert result == sdk.AuthoritiesSnapshot([bytes([1]) * 20] * 2)
+    assert set(asdict(result)) == {"oracle"}
     assert all(isinstance(a, bytes) for values in asdict(result).values() for a in values)
-    assert sdk.decode_authorities_snapshot(envelope([[]] * 6)) == sdk.AuthoritiesSnapshot(*[[]] * 3)
+    assert sdk.decode_authorities_snapshot(envelope([[]] * 6)) == sdk.AuthoritiesSnapshot([])
 
 
 def test_retired_authority_slot_is_still_checked():
     with pytest.raises(sdk.CodecError):
-        sdk.decode_authorities_snapshot(envelope([[], [], [bytes(19)], [], [], []]))
+        sdk.decode_authorities_snapshot(envelope([[], [], [], [bytes(19)], [], []]))
 
 
 @pytest.mark.parametrize("address", [bytes(19), bytes(21), [0]*19, [0]*21,
                                      [True]*20, [-1]*20, [256]*20, "00"*20])
 def test_authority_address_is_never_coerced_or_truncated(address):
     with pytest.raises(sdk.CodecError):
-        sdk.decode_authorities_snapshot(envelope([[address]] + [[]]*5))
+        sdk.decode_authorities_snapshot(envelope([[], [address]] + [[]]*4))
 
 
 @pytest.mark.parametrize("raw", [[], [[]]*5, [[]]*7, [None]*6, {}])
@@ -61,9 +61,9 @@ def test_authority_shape(raw):
 
 
 def test_authority_cardinality_bound_matches_engine():
-    assert len(sdk.decode_authorities_snapshot(envelope([[bytes(20)] * 4096] + [[]]*5)).relayer) == 4096
+    assert len(sdk.decode_authorities_snapshot(envelope([[], [bytes(20)] * 4096] + [[]]*4)).oracle) == 4096
     with pytest.raises(sdk.CodecError):
-        sdk.decode_authorities_snapshot(envelope([[bytes(20)] * 4097] + [[]]*5))
+        sdk.decode_authorities_snapshot(envelope([[], [bytes(20)] * 4097] + [[]]*4))
 
 
 def test_liquidation_exact_ranges_and_legacy_default_are_read_facts():

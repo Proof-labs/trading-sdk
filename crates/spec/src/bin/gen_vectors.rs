@@ -167,10 +167,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     const REJECT_ADMIN_ACTION: u8 = 0x20;
     const EMERGENCY_ADMIN_ACTION: u8 = 0x21;
     // Coverage burn-down (issue #69): the previously-unpinned action types.
-    // 0x07, 0x09, 0x0A, 0x0B, 0x10, 0x13, 0x15, 0x22, 0x23, 0x24 and 0x2E are
-    // retired bytes and have no vectors.
-    const DEPOSIT: u8 = 0x05;
-    const WITHDRAW: u8 = 0x06;
+    // 0x05, 0x06, 0x07, 0x09, 0x0A, 0x0B, 0x10, 0x13, 0x15, 0x22, 0x23, 0x24
+    // and 0x2E are retired bytes and have no vectors.
     const WITHDRAW_REQUEST: u8 = 0x08;
     const APPROVE_AGENT: u8 = 0x0c;
     const REVOKE_AGENT: u8 = 0x0d;
@@ -664,11 +662,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             }),
         ),
         // UpdateAuthoritySet (inner tag 0x07, exchange#422 / DEC-87,
-        // exchange#472): addition/removal of members in one privileged
-        // authority allowlist. `domain` is externally tagged as its bare
-        // variant name (fact 2), never a numeric discriminant — both the
-        // capability-set domain (`Custody`) and a genesis-seeded one
-        // (`Relayer`) are pinned so the string is exercised, not inferred.
+        // exchange#472): addition/removal of members in the oracle
+        // allowlist, the only authority list left. `domain` is externally
+        // tagged as its bare variant name (fact 2), never a numeric
+        // discriminant, so the string is pinned, not inferred.
         codec_case(
             "propose_admin_action/update_authority_set_add",
             PROPOSE_ADMIN_ACTION,
@@ -676,7 +673,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "proposer": vec![0xA1u8; 20],
                 "registry_version": 1u64,
                 "action": { "UpdateAuthoritySet": {
-                    "domain": "Custody",
+                    "domain": "Oracle",
                     "add": [vec![0xB2u8; 20]],
                     "remove": []
                 }}
@@ -689,7 +686,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "proposer": vec![0xA1u8; 20],
                 "registry_version": 1u64,
                 "action": { "UpdateAuthoritySet": {
-                    "domain": "Relayer",
+                    "domain": "Oracle",
                     "add": [],
                     "remove": [vec![0xC3u8; 20]]
                 }}
@@ -774,20 +771,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "proposer": vec![0xA1u8; 20],
                 "registry_version": 1u64,
                 "action": { "SettleEvent": { "event_id": 4u32, "outcome": "No" } }
-            }),
-        ),
-        // SetDepositLimit (inner tag 0x1C), independent single-credit and shared-window caps.
-        codec_case(
-            "propose_admin_action/set_deposit_limit",
-            PROPOSE_ADMIN_ACTION,
-            json!({
-                "proposer": vec![0xA1u8; 20],
-                "registry_version": 1u64,
-                "action": { "SetDepositLimit": {
-                    "per_deposit_max_micro_usdc": 10_000_000_000u64,
-                    "window_cap_micro_usdc": 30_000_000_000u64,
-                    "window_secs": 86_400u32
-                } }
             }),
         ),
         // SetMarketStatus (inner tag 0x1F); also lifts a PauseMarket halt.
@@ -904,17 +887,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         // pin; these vectors close the gap. Optional-bearing actions carry both
         // a populated and a null-optional case so the `nil` tail is pinned too.
         //
-        // Balance movement (legacy deposit/withdraw + Solana bridge lifecycle).
-        codec_case(
-            "deposit/basic",
-            DEPOSIT,
-            json!({ "owner": owner, "amount": 100_000_000u64, "signer": signer }),
-        ),
-        codec_case(
-            "withdraw/basic",
-            WITHDRAW,
-            json!({ "owner": owner, "amount": 50_000_000u64, "signer": signer }),
-        ),
+        // Balance movement (Solana bridge lifecycle).
         codec_case(
             "withdraw_request/basic",
             WITHDRAW_REQUEST,

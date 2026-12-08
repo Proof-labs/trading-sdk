@@ -90,7 +90,7 @@ class Action:
 @dataclass
 class RawAction(Action):
     """Escape hatch for any action without a dedicated builder (admin /
-    relayer actions, or forward-compat). Pass the action byte and a field
+    operator actions, or forward-compat). Pass the action byte and a field
     dict whose keys are the Rust struct's snake_case field names."""
 
     action_type_byte: int
@@ -1167,29 +1167,7 @@ class RevokeAgent(Action):
         return {"owner": self.owner, "agent_pubkey": self.agent_pubkey}
 
 
-# ── Custody-signed actions ────────────────────────────────────────────────────
-
-
-@dataclass
-class Deposit(Action):
-    ACTION_NAME = "Deposit"
-    owner: bytes
-    amount: int
-    signer: bytes
-
-    def fields(self) -> dict[str, Any]:
-        return {"owner": self.owner, "amount": self.amount, "signer": self.signer}
-
-
-@dataclass
-class Withdraw(Action):
-    ACTION_NAME = "Withdraw"
-    owner: bytes
-    amount: int
-    signer: bytes
-
-    def fields(self) -> dict[str, Any]:
-        return {"owner": self.owner, "amount": self.amount, "signer": self.signer}
+# ── Withdrawals ───────────────────────────────────────────────────────────────
 
 
 @dataclass
@@ -1245,10 +1223,10 @@ class SetUserMarketLeverage(Action):
         }
 
 
-# ── Operator actions (privileged — feeder / relayer infrastructure) ──────────
+# ── Operator actions (privileged — feeder / bridge operator infrastructure) ──
 #
 # These are NOT trading actions. A normal trading integration never builds
-# them — they are submitted by the operator's oracle feeder or relayer, each
+# them — they are submitted by the oracle feeder or bridge operators, each
 # gated by a dedicated engine allowlist or oracle policy. They live in the
 # public SDK so operator tooling needs no second SDK, but a trading consumer
 # should ignore this section. Operator actions without a typed builder are
@@ -1327,10 +1305,6 @@ AdminActionWire = dict[str, Any] | str
 
 RETIRED_ADMIN_KINDS = frozenset({"SetTriggerMarketConfig"})
 
-# Authority lists the engine refuses in an ``UpdateAuthoritySet``. They still
-# decode, so a historical proposal naming one can be read and rejected.
-RETIRED_AUTHORITY_DOMAINS = frozenset({"CexComposite", "MarketParams", "ScheduledOps"})
-
 
 def _admin_action_kind(action: AdminActionWire) -> str | None:
     if isinstance(action, str):
@@ -1342,27 +1316,14 @@ def _admin_action_kind(action: AdminActionWire) -> str | None:
     return kind if isinstance(kind, str) and kind else None
 
 
-def _names_retired_authority_list(action: AdminActionWire) -> bool:
-    if not isinstance(action, dict):
-        return False
-    payload = action.get("UpdateAuthoritySet")
-    return isinstance(payload, dict) and payload.get("domain") in RETIRED_AUTHORITY_DOMAINS
-
-
 def is_submittable_admin_action(action: AdminActionWire) -> bool:
-    """Exclude retired kinds, and an ``UpdateAuthoritySet`` naming a retired
-    authority list, from typed proposals and approvals.
+    """Exclude retired kinds from typed proposals and approvals.
 
-    This checks the enum tag and that one domain only, not payload validity or
-    engine admission. Historical decoding and low-level encoding/signing
-    remain available.
+    This checks the enum tag only, not payload validity or engine admission.
+    Historical decoding and low-level encoding/signing remain available.
     """
     kind = _admin_action_kind(action)
-    return (
-        kind is not None
-        and kind not in RETIRED_ADMIN_KINDS
-        and not _names_retired_authority_list(action)
-    )
+    return kind is not None and kind not in RETIRED_ADMIN_KINDS
 
 
 def _require_submittable_admin_action(action: AdminActionWire) -> None:
@@ -1371,8 +1332,6 @@ def _require_submittable_admin_action(action: AdminActionWire) -> None:
         raise ValueError("admin action must be a non-empty kind string or a single-key dict")
     if kind in RETIRED_ADMIN_KINDS:
         raise ValueError("retired admin actions cannot be proposed or approved")
-    if _names_retired_authority_list(action):
-        raise ValueError("an UpdateAuthoritySet naming a retired authority list cannot be proposed or approved")
     if isinstance(action, dict):
         check = _ADMIN_ACTION_CHECKS.get(kind)
         if check is not None:
@@ -1628,8 +1587,6 @@ __all__ = [
     "CancelPositionTriggers",
     "ApproveAgent",
     "RevokeAgent",
-    "Deposit",
-    "Withdraw",
     "WithdrawRequest",
     "DepositLocator",
     "VoteWithdrawalPaid",

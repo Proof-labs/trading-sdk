@@ -173,13 +173,6 @@ const CASES: { name: string; action: Action }[] = [
     },
   },
   {
-    name: "Withdraw",
-    action: {
-      type: "Withdraw",
-      data: { owner: OWNER, amount: 1_500_000n, signer: OWNER },
-    },
-  },
-  {
     name: "WithdrawRequest",
     action: {
       type: "WithdrawRequest",
@@ -257,10 +250,6 @@ const PAYLOADS: Record<string, readonly [string, string]> = {
   "AtomicBasketOrder (single leg, omitted optionals)": [
     "1c",
     "c42493dc00140303030303030303030303030303030303030303919601a34275790101c0c200",
-  ],
-  Withdraw: [
-    "06",
-    "c43493dc00140303030303030303030303030303030303030303ce0016e360dc00140303030303030303030303030303030303030303",
   ],
   WithdrawRequest: [
     "08",

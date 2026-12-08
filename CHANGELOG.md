@@ -43,6 +43,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Breaking wire, all three SDKs:** follows the major wire release that
+  retires the direct `Deposit` and `Withdraw` and every authority list but
+  the oracle's: proof-wire 17.0.0 (exchange 2.32.0, protocol 20.0,
+  [exchange#1681](https://github.com/Proof-labs/exchange/pull/1681)).
+  - `UpdateAuthoritySet` names only the oracle list: `AuthorityDomain` is
+    `"Oracle"` (TypeScript) and `{"domain": "Oracle"}` (Python). A proposal
+    naming lists 2 to 6 (composite feeder, relayer, custody, market
+    parameters, scheduled operations) no longer encodes, decodes or hashes.
+    In TypeScript, a stored proposal that names one reads with
+    `action: null` and `actionError` set, as any action the wire cannot
+    read.
+  - The authorities read (`queryAuthorities`, Python `authorities()`, Rust
+    `governance_reads::decode_authorities`) returns only the oracle list.
+    The engine's response keeps its six slots, the five retired ones empty
+    from protocol 20; all six are still validated, and the retired ones are
+    dropped. TypeScript and Python `AuthoritiesSnapshot` lose `relayer` and
+    `custody`; Rust `decode_authorities` returns proof-wire's
+    `query_v2::Authorities` instead of `query::AuthoritiesSnapshot`, which is
+    no longer re-exported.
+  - The event oracle source `RelayerAttested` no longer decodes as
+    `QuorumAttested`; only `QuorumAttested` reads.
+  - The `UpdateAuthoritySet` conformance vectors and proposal content-hash
+    goldens name `Oracle` (hash re-pinned to exchange-wire's
+    `admin_proposal_content_hash`).
 - **Breaking (Rust, `proof-trading-sdk`):** Import `Deposit` and `Withdraw`
   from `proof_trading_sdk::types` instead of `proof_trading_sdk::errors::prelude`.
   The incumbent wire still supports both types.
@@ -61,6 +85,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   still reads. `PlacementOutcome` and `OrderPlacement` are no longer `Copy`.
 - **Breaking (Rust):** `Error::OrderResultUnreadable` carries only the
   receipt; the event that did not parse is in `receipt.events`.
+
+### Removed
+
+- **Breaking wire, all three SDKs:** the action bytes 0x05 `Deposit` and 0x06
+  `Withdraw` no longer encode or decode: bridge operator votes credit
+  deposits, and users withdraw with `WithdrawRequest`. TypeScript drops the
+  `ActionType` entries, the `OperatorAction` arms and the `Deposit` and
+  `Withdraw` types; Python drops the `Deposit` and `Withdraw` builders; Rust
+  loses the proof-wire types. History reads still return the retired
+  `deposited` and `withdrawn` events the indexer serves.
+- **Breaking wire, all three SDKs:** the admin action `SetDepositLimit`
+  (admin tag 0x1C) is retired with the direct `Deposit` it bounded: the
+  TypeScript `SetDepositLimit` type and `AdminAction` arm are removed, and a
+  proposal carrying it no longer encodes or decodes.
+  `SetDepositReceiptLimit` bounds vote-credited deposits.
+- **Breaking (TypeScript):** `RetiredAuthorityDomain` and
+  `RetiredAuthoritySetUpdate` are removed, and `DecodedAdminAction` is
+  `AdminAction | RetiredAdminAction`. **Breaking (Python):**
+  `RETIRED_AUTHORITY_DOMAINS` is removed.
+- Error codes 113 (`InsuranceAccountWithdrawal`), 123
+  (`DepositLimitExceeded`), 157 (`AuthorityDomainRetired`) and 158
+  (`DirectCustodyClosed`) are retired and decode as unknown; none is
+  reassigned.
 
 ### Fixed
 

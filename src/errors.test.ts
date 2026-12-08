@@ -22,7 +22,7 @@ describe("decodeExecError", () => {
     expect(decodeExecError(255)?.name).toBe("InternalError");
   });
 
-  it("names the proof-wire codes 35, 102-116, 123-125 and 130-157", () => {
+  it("names the proof-wire codes 35, 102-111, 114-116, 124-125 and 130-156", () => {
     for (const [code, name] of [
       [102, "InsuranceFundingReplayed"],
       [103, "InsuranceWithdrawalReplayed"],
@@ -34,11 +34,9 @@ describe("decodeExecError", () => {
       [109, "InsuranceAllocationZeroAmount"],
       [110, "InsuranceAmountExceedsI64"],
       [111, "LiquidationRefused"],
-      [113, "InsuranceAccountWithdrawal"],
       [114, "InsuranceActionRefused"],
       [115, "LiquidationBatchTooManyOwners"],
       [116, "LiquidationBatchOverBudget"],
-      [123, "DepositLimitExceeded"],
       [124, "EventPoolMismatch"],
       [125, "ConditionalLotOffUnderlyingGrid"],
       [130, "MarketReduceOnly"],
@@ -68,7 +66,6 @@ describe("decodeExecError", () => {
       [154, "PayoutRecordedForAnotherWithdrawal"],
       [155, "MarketSettingsChanged"],
       [156, "PostOnlyNotResting"],
-      [157, "AuthorityDomainRetired"],
     ] as const) {
       expect(decodeExecError(code)?.name).toBe(name);
       expect(execErrorName(code)).toBe(name);
@@ -100,8 +97,11 @@ describe("decodeExecError", () => {
     );
   });
 
-  it("names code 157, a retired authority list", () => {
-    expect(execErrorName(157)).toBe("AuthorityDomainRetired");
+  it("leaves the retired codes 113, 123, 157 and 158 unnamed", () => {
+    for (const code of [113, 123, 157, 158]) {
+      expect(decodeExecError(code)).toBeNull();
+      expect(execErrorName(code)).toBe("UnknownError");
+    }
   });
 
   it("decodes the unavailable-mark rejection (97)", () => {

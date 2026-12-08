@@ -17,7 +17,7 @@ describe("codec-adapter enum loudness", () => {
 
   it("throws for an out-of-range markSourceMode on encode", () => {
     const action = {
-      type: "Deposit",
+      type: "WithdrawRequest",
       data: { markSourceMode: 7 },
     } as unknown as Action;
     expect(() => toWasmFields(action)).toThrow(
@@ -44,7 +44,9 @@ describe("codec-adapter enum loudness", () => {
 
   it("throws for an unknown markSourceMode variant on decode", () => {
     expect(() =>
-      fromWasmFields(ActionType.Deposit, { mark_source_mode: "Vwap" }),
+      fromWasmFields(ActionType.WithdrawRequest, {
+        mark_source_mode: "Vwap",
+      }),
     ).toThrow(/unknown markSourceMode variant: Vwap/);
   });
 });

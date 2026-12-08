@@ -38,7 +38,8 @@ export enum TimeInForce {
 /**
  * Wire-format action type identifiers. Each value is a single byte.
  * Retired, never reassigned: 0x01 `PlaceOrder`, 0x02 `CancelOrder`, 0x03
- * `OracleUpdate`, 0x04 `MarketOrder`, 0x07 `CreateMarket`, 0x09
+ * `OracleUpdate`, 0x04 `MarketOrder`, 0x05 `Deposit`, 0x06 `Withdraw`, 0x07
+ * `CreateMarket`, 0x09
  * `ConfirmDeposit`, 0x0A `ConfirmWithdrawal`, 0x0B `FailWithdrawal`, 0x10
  * `UpdateMarketFees`, 0x12 `RunFundingTick`, 0x13 `SetAccountFeeOverride`,
  * 0x14 `OracleUpdateComposite`, 0x15 `FailDeposit`, 0x17 `ClosePosition`,
@@ -69,11 +70,6 @@ export const ActionType = {
   AmendOrders: 0x38,
   /** Oracle-policy source observation relayed by the feeder. */
   SubmitOracleObservation: 0x2d,
-  /** Credit USDC to an account directly (custody key; refused on a chain
-   *  with an operator receipt registry). */
-  Deposit: 0x05,
-  /** Debit USDC from an account (direct withdraw, checks margin). */
-  Withdraw: 0x06,
   /** User requests a USDC withdrawal to a Solana address. */
   WithdrawRequest: 0x08,
   /** Atomically replace a whole-position stop-loss/take-profit bracket. */
@@ -342,41 +338,6 @@ export interface MarketOrder {
   /** When true, only reduces the position: refused with no position or on
    *  its side (code 35), clamped to the position's size. Defaults to false. */
   reduceOnly?: boolean;
-}
-
-/**
- * Credit USDC to an account directly, with no Solana transfer behind it
- * (tooling such as the devnet faucet, and tests). The signer must be
- * custody-authorized (code 13 otherwise), and every signer is refused with
- * code 158 (`DirectCustodyClosed`) on a chain with an operator receipt
- * registry, where only bridge operator votes (`VoteDeposit`) credit
- * deposits.
- */
-export interface Deposit {
-  /** Account address to credit (20 bytes). */
-  owner: Address;
-  /** Deposit amount in microUSDC (6 decimal places, e.g., 100_000_000 = $100). */
-  amount: bigint;
-  /** The custody-authorized key that signs the credit (20 bytes). Must
-   *  match the envelope pubkey's derived owner. */
-  signer: Address;
-}
-
-/**
- * Debit USDC from an account directly (checks margin requirements). Same
- * authorization as `Deposit`: a custody-authorized signer, refused with code
- * 158 (`DirectCustodyClosed`) on a chain with an operator receipt registry.
- * Users withdraw through `WithdrawRequest`, which bridge operator votes
- * settle.
- */
-export interface Withdraw {
-  /** Account address to debit (20 bytes). */
-  owner: Address;
-  /** Withdrawal amount in microUSDC (6 decimal places, e.g., 100_000_000 = $100). */
-  amount: bigint;
-  /** The custody-authorized key that signs the debit (20 bytes). Must
-   *  match the envelope pubkey's derived owner. */
-  signer: Address;
 }
 
 /** Register a new perpetual market with its risk and fee parameters: the
@@ -775,8 +736,7 @@ export type PriceComparison =
  * outcome. The two auto-resolve modes derive YES/NO from an on-chain oracle
  * reading and make the resolver's outcome a verifiable assertion (engine
  * recomputes and rejects on mismatch). Use `QuorumAttested` for events that
- * have no on-chain price (e.g. "did Apple announce X?"). Records stored
- * under the earlier name `RelayerAttested` decode as `QuorumAttested`.
+ * have no on-chain price (e.g. "did Apple announce X?").
  */
 export type EventOracleSource =
   | {
@@ -1255,8 +1215,8 @@ export type TraderAction =
   | { type: "SubAccountTransfer"; data: SubAccountTransfer };
 
 /**
- * Operator actions — privileged infrastructure submitted by the operator's
- * custody key, oracle feeder or bridge operators, **not** by a trading
+ * Operator actions — privileged infrastructure submitted by the oracle
+ * feeder, the oracle key or bridge operators, **not** by a trading
  * integration. Each is gated
  * by a dedicated engine allowlist or the market's oracle policy; a normal
  * trader's signer is rejected. They are part of
@@ -1266,8 +1226,6 @@ export type TraderAction =
  */
 export type OperatorAction =
   | { type: "SubmitOracleObservation"; data: SubmitOracleObservation }
-  | { type: "Deposit"; data: Deposit }
-  | { type: "Withdraw"; data: Withdraw }
   | { type: "ResolveEvent"; data: ResolveEvent }
   | { type: "VoteWithdrawalPaid"; data: VoteWithdrawalPaid }
   | { type: "RecordWithdrawalPayout"; data: RecordWithdrawalPayout }
@@ -1322,18 +1280,11 @@ export interface CancelAllOrdersForAccount {
   market?: number | null;
 }
 
-/** One operator-authority allowlist an `UpdateAuthoritySet` action targets.
+/** The operator-authority allowlist an `UpdateAuthoritySet` action targets.
  *  Externally tagged on the wire, so the domain arrives as this bare
- *  string, never a numeric discriminant. `Custody` is the capability set;
- *  `Oracle`/`Relayer` are the genesis-seeded presence sets. */
-export type AuthorityDomain = "Oracle" | "Relayer" | "Custody";
-
-/** A retired authority list. The engine refuses any change naming one with
- *  code 157 (`AuthorityDomainRetired`); the names still decode from
- *  historical proposals. `MarketParams` (list 5) retired with the
- *  single-key market settings. */
-export type RetiredAuthorityDomain =
-  "CexComposite" | "MarketParams" | "ScheduledOps";
+ *  string, never a numeric discriminant. The oracle list is the only one
+ *  left; lists 2 to 6 are retired and no longer decode. */
+export type AuthorityDomain = "Oracle";
 
 /**
  * Governance addition/removal of members in one privileged authorization
@@ -1390,16 +1341,6 @@ export interface SetWithdrawalLimit {
   windowSecs: number;
 }
 
-/** Protocol-wide limits on direct `Deposit` credits (inner tag 28). */
-export interface SetDepositLimit {
-  /** Maximum single credit in micro-USDC; 0 disables this bound. */
-  perDepositMaxMicroUsdc: bigint;
-  /** Aggregate credit across all accounts per rolling window; 0 disables. */
-  windowCapMicroUsdc: bigint;
-  /** Rolling-window length in seconds; must be at least 1. */
-  windowSecs: number;
-}
-
 /**
  * The operator receipt registry (inner tag 20, DEC-112): the epoch-pinned
  * named operator set the vote-model payout gates and votes verify against.
@@ -1448,8 +1389,8 @@ export interface SetWithdrawalPolicy {
 }
 
 /** The caps on what operator votes may credit through `VoteDeposit`
- *  (inner tag 0x22), a ledger separate from `SetDepositLimit`. A deposit
- *  over a cap stays queued or parked, never credited. */
+ *  (inner tag 0x22). A deposit over a cap stays queued or parked, never
+ *  credited. */
 export interface SetDepositReceiptLimit {
   /** Largest single vote-credited deposit in micro-USDC; 0 disables it. */
   perReceiptMaxMicroUsdc: bigint;
@@ -1665,7 +1606,6 @@ export type AdminAction =
   | { kind: "AttachConditional"; value: AttachConditional }
   | { kind: "Batch"; value: AdminBatchItem[] }
   | { kind: "SetWithdrawalLimit"; value: SetWithdrawalLimit }
-  | { kind: "SetDepositLimit"; value: SetDepositLimit }
   | { kind: "SetOperatorReceiptRegistry"; value: SetOperatorReceiptRegistry }
   | { kind: "SetLiquidationConfig"; value: SetLiquidationConfig }
   // Unit variants: no fields; each serializes as its bare name. The
@@ -1687,18 +1627,8 @@ export type RetiredAdminAction = {
   value: RetiredTriggerMarketConfig;
 };
 
-/** An `UpdateAuthoritySet` naming a retired list: still decodable from
- * historical proposals, never submittable. */
-export type RetiredAuthoritySetUpdate = {
-  kind: "UpdateAuthoritySet";
-  value: Omit<UpdateAuthoritySet, "domain"> & {
-    domain: RetiredAuthorityDomain;
-  };
-};
-
 /** Historical proposals may contain retired actions; these cannot be submitted. */
-export type DecodedAdminAction =
-  AdminAction | RetiredAdminAction | RetiredAuthoritySetUpdate;
+export type DecodedAdminAction = AdminAction | RetiredAdminAction;
 
 /** Authenticated relay attestation, not a cryptographic provider-proof verifier.
  * Price and confidence are integers in the policy's normalized micro unit. */
@@ -1870,17 +1800,14 @@ export interface AdminSignerRegistry {
 }
 
 /**
- * The engine's privileged authorization sets, as read from
- * `GET /v1/admin/authorities`. Each is a list of 20-byte addresses. An empty
- * list is a real chain state: no signer holds that authority. The engine's
- * response still carries the retired composite-feeder, market-parameters
- * and scheduled-operations slots, always empty; they are decoded and
- * dropped.
+ * The engine's oracle authority set, as read from
+ * `GET /v1/admin/authorities`: a list of 20-byte addresses. An empty list is
+ * a real chain state: no signer holds that authority. The engine's response
+ * keeps five retired slots around the oracle list, empty from protocol 20;
+ * they are validated and dropped.
  */
 export interface AuthoritiesSnapshot {
-  relayer: Address[];
   oracle: Address[];
-  custody: Address[];
 }
 
 /** Why a pending proposal expired. */
@@ -3053,7 +2980,8 @@ export interface BindingScenarioEntry {
 /** One deposit/withdrawal event from owner- and event-filtered
  * `/v1/history/account-events` pages. */
 export interface HistoryCashFlow {
-  /** Original engine event kind, including direct custody credits/debits. */
+  /** Original engine event kind. `deposited` and `withdrawn` are the
+   *  retired direct credits and debits, served from history only. */
   kind:
     | "deposited"
     | "withdrawn"
