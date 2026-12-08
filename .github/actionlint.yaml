@@ -1,0 +1,8 @@
+# actionlint v1.7.7 (pinned in ci.yml) predates GitHub's `typed` and `untyped`
+# activity types for the `issues` event. The org-synced issue triage listens
+# for them so it re-checks an issue when its type changes. Ignore only that
+# error, only in that file.
+paths:
+  .github/workflows/issue-triage.yml:
+    ignore:
+      - 'invalid activity type "(typed|untyped)" for "issues" Webhook event'

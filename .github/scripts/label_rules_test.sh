@@ -5,7 +5,7 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=label_rules.sh
+# shellcheck source=label_rules.sh disable=SC1091 # followed only with -x
 source "$SCRIPT_DIR/label_rules.sh"
 
 failures=0

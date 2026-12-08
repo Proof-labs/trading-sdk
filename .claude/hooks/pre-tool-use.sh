@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Proof-labs PreToolUse hook — two gates:
+# Proof-labs PreToolUse hook, two gates:
 #
 # 1. Edit/Write/NotebookEdit: blocks edits on disallowed branches.
 #    The branch name itself is the sentinel: if the current branch matches
-#    the Proof-labs naming convention (W##-NN/<slug> or <type>/<slug>,
-#    optionally led by GH<issue>/ for a branch that closes a GitHub issue),
+#    the Proof-labs naming convention (GH<issue>/<type>/<slug>, <type>/<slug>,
+#    or the retiring W##-NN/<slug>),
 #    editing is allowed. Otherwise the hook exits 2, which is a blocking
 #    error in Claude Code: stderr is shown back to the model and the tool
 #    call is refused.
 #
-#    Exempt: a call whose target path is outside the repository — the plan
+#    Exempt: a call whose target path is outside the repository, the plan
 #    file under ~/.claude/plans that plan mode writes. Plan mode on its own
 #    never lifts the gate for a path inside the repo.
 #
 # 2. Bash: blocks `git add` of any file at or over 1 MiB that is not
 #    tracked by Git LFS. Git itself resolves which files an add would stage
 #    (`git add --dry-run`), so directories, globs and bulk adds are covered.
-#    Large binary artifacts must not enter git history — the org ruleset
+#    Large binary artifacts must not enter git history, the org ruleset
 #    forbids force-pushing dev/main, so a merged blob is permanent. Use
 #    `git lfs track '<pattern>'` or external hosting. The org "No large
 #    binaries" CI check is the backstop for anything that slips past this
@@ -26,8 +26,25 @@ set -euo pipefail
 
 MAX_BYTES=$((1024 * 1024))
 
-cwd="${CLAUDE_PROJECT_DIR:-$(pwd)}"
+# The branch gate starts from the project directory and moves only to a
+# checkout of the project's repository that holds the edit target, so a
+# worktree is gated by its own branch, not the main checkout's that
+# CLAUDE_PROJECT_DIR names.
+common_dir() {
+  (cd "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
+}
+same_repo() {
+  local a b
+  a=$(common_dir "$1") && b=$(common_dir "$2") && [ -n "$a" ] && [ "$a" -ef "$b" ]
+}
+project="${CLAUDE_PROJECT_DIR:-$(pwd)}"
+gate="$project"
 input=$(cat 2>/dev/null || true)
+# The directory the session runs the tool from: relative paths resolve here.
+# The sentinel keeps a trailing newline in a name past command substitution.
+cwd=$(jq -j '(.cwd // empty) + "|"' <<<"$input" 2>/dev/null || true)
+cwd="${cwd%|}"
+cwd="${cwd:-$(pwd)}"
 
 # Which tool is being called. Without jq, fall back to a plain match so the
 # Bash gate still runs; an unreadable payload falls through to the branch gate,
@@ -42,7 +59,7 @@ if [ -n "$input" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Gate 2 — no large binaries through `git add` (Bash).
+# Gate 2, no large binaries through `git add` (Bash).
 # ---------------------------------------------------------------------------
 if [ "$tool" = "Bash" ]; then
   command=$(jq -r '.tool_input.command // empty' <<<"$input" 2>/dev/null || true)
@@ -130,10 +147,10 @@ git add blocked: file(s) at or over 1 MiB must not be committed to a Proof repo.
 
 ${blocked}
 
-Blobs merged into dev or main are permanent — the org ruleset forbids
+Blobs merged into dev or main are permanent, the org ruleset forbids
 force-pushing there, so the payload would bloat every future clone forever.
 
-Fix — pick one:
+Fix, pick one:
   1. Git LFS (if the asset must live in the repo):
        git lfs track '<pattern>' && git add .gitattributes && git add <file>
   2. External hosting (CDN, release asset, storage bucket); reference it
@@ -149,24 +166,38 @@ EOF
 fi
 
 # ---------------------------------------------------------------------------
-# Gate 1 — branch sentinel for file-editing tools (unchanged).
+# Gate 1, branch sentinel for file-editing tools (unchanged).
 # ---------------------------------------------------------------------------
 # Plan-mode exception: plan mode is read-only apart from the plan file under
 # ~/.claude/plans, so a write there must not require a feature branch. The
 # tool payload arrives on stdin as JSON. The target path decides: outside this
 # repository is not ours to gate; inside it the branch rule below applies,
-# whatever the permission mode. A relative path is anchored to the project
+# whatever the permission mode. A relative path is anchored to the session's
 # directory first and containment is decided by filesystem identity, so no
 # spelling of an in-repo path can slip past the comparison.
 if [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
   mode=$(jq -r '.permission_mode // empty' <<<"$input" 2>/dev/null || true)
-  target=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input" 2>/dev/null || true)
+  target=$(jq -j '(.tool_input.file_path // .tool_input.notebook_path // empty) + "|"' <<<"$input" 2>/dev/null || true)
+  target="${target%|}"
   if [ -n "$target" ]; then
-    repo=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$cwd")
     case "$target" in
       /*) ;;
-      *) target="$cwd/$target" ;;   # relative — anchor it before comparing
+      *) target="$cwd/$target" ;;   # relative, anchor it before comparing
     esac
+    # A target in a checkout of the project's repository (a worktree, or the
+    # main checkout) is gated by that checkout's branch. The checkout is the
+    # one holding the canonical target (symlinks resolved); if it cannot be
+    # identified, the project directory stays the gate.
+    near=$(python3 -c 'import os, sys
+p = os.path.realpath(sys.argv[1])
+while not os.path.isdir(p) and os.path.dirname(p) != p:
+    p = os.path.dirname(p)
+print(p + os.sep)' "$target" 2>/dev/null || true)   # the separator keeps a trailing newline in the name
+    owner=$([ -n "$near" ] && git -C "$near" rev-parse --show-toplevel 2>/dev/null || true)
+    if [ -n "$owner" ] && same_repo "$owner" "$project"; then
+      gate="$owner"
+    fi
+    repo=$(git -C "$gate" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$gate")
     # Decide containment by filesystem identity, not by string prefix: the
     # target is canonicalised (symlinks, `..`), then its nearest existing
     # ancestor is walked upward and each step is compared with the repository
@@ -174,7 +205,8 @@ if [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
     # case-insensitive filesystem, which a prefix comparison lets through.
     # Works for files that do not exist yet. If the check itself cannot run
     # (no python3), the write is treated as inside: fail closed, never open.
-    where=$(python3 - "$target" "$repo" <<'PY' 2>/dev/null || printf 'inside'
+    where_in() {
+      python3 - "$target" "$1" <<'PY' 2>/dev/null || printf 'inside'
 import os, sys
 target, repo = os.path.realpath(sys.argv[1]), sys.argv[2]
 try:
@@ -195,16 +227,24 @@ while True:
     path = parent
 print("outside")
 PY
-)
+    }
+    where=$(where_in "$repo")
+    # The target must lie inside the checkout the gate moved to; if it does
+    # not, the project directory is the gate again.
+    if [ "$where" = outside ] && [ "$gate" != "$project" ]; then
+      gate="$project"
+      repo=$(git -C "$gate" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$gate")
+      where=$(where_in "$repo")
+    fi
     case "$where" in
-      outside) exit 0 ;;   # e.g. ~/.claude/plans/*.md — not ours to gate
-      *) ;;                # inside, or undecidable — subject to the branch rule below
+      outside) exit 0 ;;   # e.g. ~/.claude/plans/*.md, not ours to gate
+      *) ;;                # inside, or undecidable, subject to the branch rule below
     esac
   elif [ "$mode" = "plan" ]; then
     exit 0               # plan mode with no target path: nothing in the repo to gate
   fi
 fi
-branch=$(git -C "$cwd" branch --show-current 2>/dev/null || true)
+branch=$(git -C "$gate" branch --show-current 2>/dev/null || true)
 
 # Strip an optional `GH<issue>/` prefix; the remainder must still match one of
 # the accepted shapes below.
@@ -222,17 +262,16 @@ case "$rest" in
     ;;
   *)
     cat >&2 <<EOF
-Edit/Write blocked: branch '${branch:-<none>}' is not a Proof-labs ticket branch.
+Edit/Write blocked: branch '${branch:-<none>}' is not a Proof-labs work branch.
 
 Required naming:
-  ProofOfBrain card      : W##-NN/<short-kebab-slug>   e.g. W20-04/known-limitations
-  Linear ticket / ad-hoc : <type>/<slug>               type ∈ chore, feat, fix, docs, hotfix, infra, refactor
-  With a GitHub issue    : GH<issue>/<type>/<slug> or GH<issue>/W##-NN/<slug>   e.g. GH98/fix/oracle-source-vectors
+  Work on a GitHub issue : GH<issue>/<type>/<slug>    e.g. GH98/fix/oracle-source-vectors  (preferred)
+  No issue, small change : <type>/<slug>              type ∈ chore, feat, fix, docs, hotfix, infra, refactor
+  Board card (retiring)  : W##-NN/<slug>              still accepted for now
 
-To start: ask the user if this is a ProofOfBrain card (W##-NN), a Linear ticket, or ad-hoc, then:
-  git checkout -b W##-NN/<slug>     # ProofOfBrain card
-  git checkout -b <type>/<slug>     # Linear ticket or ad-hoc
-  (lead with GH<issue>/ if the work closes a GitHub issue, and put "Closes #<issue>" in the PR body)
+To start: ask the user "Which GitHub issue is this work for?", then:
+  git checkout -b GH<issue>/<type>/<slug>   # with an issue; put "Closes #<issue>" or "Part of #<issue>" in the PR body
+  git checkout -b <type>/<slug>             # no issue, small change
 
 Then re-try the edit. Writes to the plan file in plan mode are exempt from
 this check. If this is intentional ad-hoc exploration with no intent to

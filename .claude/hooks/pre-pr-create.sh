@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
-# Proof-labs PreToolUse hook (matcher: Bash) — the end-of-work decision scan.
+# Proof-labs PreToolUse hook (matcher: Bash), the end-of-work spec check.
 #
-# At the START of a piece of work you often don't know a decision is hiding in
-# it; by PR-creation time you do. This hook intercepts `gh pr create` and
-# refuses a READY pull request until the Decisions section of the body has
-# actually been answered. Detection and validation are STRUCTURAL:
+# Decisions are made and approved in the Feature's spec in Proof-labs/ProofOfBrain.
+# By PR-creation time you know whether the code still does what the spec says.
+# This hook intercepts `gh pr create` and refuses a READY pull request until the
+# Spec section of the body has been answered. Detection and validation are
+# STRUCTURAL:
 #
-#   - the command is tokenized (shlex) and split into segments on && ; | — a
+#   - the command is tokenized (shlex) and split into segments on && ; |, a
 #     segment is gated when it actually invokes gh's `pr create` subcommand
 #     (global flags like `--repo X` between `gh` and `pr` are recognised), and
-#     a segment is exempt only when it actually EXECUTES .github/open-pr.sh —
+#     a segment is exempt only when it actually EXECUTES .github/open-pr.sh,
 #     merely mentioning the helper (a comment, an echo) exempts nothing;
-#   - a lane only counts when its checkbox is CHECKED (`- [x]`) — a body
+#   - a lane only counts when its checkbox is CHECKED (`- [x]`), a body
 #     copied from the PR template with unchecked `- [ ]` lines is refused;
-#   - "Decisions made in this PR" needs at least one real bullet — HTML
-#     comments, "e.g.", "TBD", "…" placeholders don't count;
-#   - "Needs authority" must cite DEC-N rows; the server-side merge check
-#     verifies their status. Open decisions do not prevent review;
+#   - "Follows spec" counts only as "Follows spec: yes";
+#   - "Spec change" must cite the ProofOfBrain pull request that amends the
+#     spec (Proof-labs/ProofOfBrain#N or its URL); the `#__` placeholder and
+#     another repository's pull request don't count;
 #   - malformed declarations fail closed.
 #
 # Explicit --draft skips the declaration gate until review is requested.
@@ -37,7 +38,7 @@ if ! cmd="$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev
 fi
 [ -z "$cmd" ] && exit 0
 
-# Cheap prefilter — anything that can possibly be a gh pr create goes to the
+# Cheap prefilter, anything that can possibly be a gh pr create goes to the
 # structural check; everything else passes immediately.
 case "$cmd" in
   *gh*create*) ;;
@@ -45,7 +46,7 @@ case "$cmd" in
 esac
 
 if ! command -v python3 >/dev/null 2>&1; then
-  echo "PR creation blocked: python3 is required by the queue-discipline gate (or create the PR with --draft)." >&2
+  echo "PR creation blocked: python3 is required by the spec check (or create the PR with --draft)." >&2
   exit 2
 fi
 
@@ -54,22 +55,20 @@ import os, re, shlex, sys
 
 cmd = os.environ.get("CMD", "")
 
-HELP = """PR creation blocked: the decision scan hasn't been answered (queue discipline).
+HELP = """PR creation blocked: the Spec section hasn't been answered.
 
-Decisions usually only become visible at the END of the work. Re-read the FULL
-branch diff, then put a CHECKED lane in the body's `## Decisions` section:
+Decisions are made in the Feature's spec in Proof-labs/ProofOfBrain, not in the
+pull request. Re-read the FULL branch diff, then put a CHECKED lane in the
+body's `## Spec` section:
 
-  - [x] **No decision required** — routine work, reviewable on its merits
+  - [x] **Follows spec: yes**
+        (also for work with no spec: a Task, a Bug or a small change)
 or
-  - [x] **Decisions made in this PR** — routine engineering calls, for review here:
-    - <the actual decisions the work made — at least one real bullet>
-or
-  - [x] **Needs authority** — register rows `DEC-N` — review is welcome;
-        merge waits until every cited row is Decided
+  - [x] **Spec change: #N**: Proof-labs/ProofOfBrain#N amends the spec
+        (the code proved the spec wrong; that pull request gives the reason
+        and the new evidence)
 
-Register: Proof-labs/ProofOfBrain → delivery/decision-register.md
-(`.github/new-decision-row.py` creates a stub row — env DEC_DESC, DEC_TYPE,
-DEC_PRIORITY). Interactive alternative: bash .github/open-pr.sh.
+Interactive alternative: bash .github/open-pr.sh.
 `--draft` always passes: draft is the parking state."""
 
 
@@ -81,7 +80,7 @@ def block(msg):
 try:
     argv = shlex.split(cmd)
 except ValueError:
-    # Unparsable shell — we cannot know what it does. Fail closed.
+    # Unparsable shell, we cannot know what it does. Fail closed.
     block("PR-creation gate could not tokenize this command (fail closed). "
           "Simplify the command, or create the PR with --draft.")
 
@@ -173,12 +172,12 @@ def read_body(seg):
     return body
 
 
-PLACEHOLDER = re.compile(r"^\s*[-*]\s*(<!--|…\s*$|\.\.\.\s*$|e\.g\.|tbd\b|todo\b)", re.I)
+SPEC_REF = re.compile(r"\bProof-labs/ProofOfBrain(?:#|/pull/)\d+\b")
 
 
 def validate(seg):
     if "--draft" in seg or "-d" in seg:
-        return  # parking state — always allowed
+        return  # parking state, always allowed
 
     body = read_body(seg)
     if body is None:
@@ -193,43 +192,27 @@ def validate(seg):
                 return idx
         return None
 
-    no_dec = lane_checked("No decision required")
-    made = lane_checked("Decisions made in this PR")
-    needs = lane_checked("Needs authority")
+    follows = lane_checked("Follows spec: yes")
+    change = lane_checked("Spec change")
 
-    if no_dec is None and made is None and needs is None:
+    if follows is None and change is None:
         block(HELP)
-    if no_dec is not None and (made is not None or needs is not None):
-        block("PR creation blocked: contradictory Decisions lanes — 'No decision "
-              "required' is checked together with a decisions lane. Check the "
-              "lanes that are true and uncheck the rest.")
+    if follows is not None and change is not None:
+        block("PR creation blocked: contradictory Spec lanes, 'Follows spec: yes' "
+              "is checked together with 'Spec change'. Check the lane that is "
+              "true and uncheck the other.")
 
-    if made is not None:
-        real = False
-        for l in lines[made + 1:]:
-            if re.match(r"^\s*[-*]\s*\[", l) or l.startswith("#"):
-                break
-            if re.match(r"^\s*[-*]\s+\S", l) and not PLACEHOLDER.match(l):
-                real = True
-                break
-        if not real:
-            block("PR creation blocked: 'Decisions made in this PR' is checked "
-                  "but lists nothing real (placeholders like comments, 'e.g.', "
-                  "'TBD', '…' don't count). List the actual decisions the work "
-                  "made — that inventory is the point of the lane.")
-
-    if needs is not None:
-        declaration = [lines[needs]]
-        for line in lines[needs + 1:]:
+    if change is not None:
+        declaration = [re.sub(r"^.*?Spec change:\s*#N\**", "", lines[change])]
+        for line in lines[change + 1:]:
             if re.match(r"^\s*(?:#|[-*]\s*\[)", line):
                 break
             declaration.append(line)
-        rows = re.findall(r"DEC-(\d+)", "\n".join(declaration))
-        if not rows:
-            block("PR creation blocked: 'Needs authority' is checked but no "
-                  "DEC-N rows are cited. Cite the register rows (or create "
-                  "stubs via .github/new-decision-row.py). Review can start "
-                  "while the decisions are Open.")
+        if not SPEC_REF.search("\n".join(declaration)):
+            block("PR creation blocked: 'Spec change' is checked but cites no "
+                  "ProofOfBrain pull request. Cite the pull request that amends "
+                  "the spec, as Proof-labs/ProofOfBrain#N or "
+                  "https://github.com/Proof-labs/ProofOfBrain/pull/N.")
 
 
 for seg in gated:

@@ -877,11 +877,10 @@ pub mod prelude {
         AccountFeeOverride, Action, AmendOrder, ApproveAgent, AttachConditional,
         AttachedConditional, Branch, CancelAllOrders, CancelClientOrder, CancelClientOrders,
         CancelOrder, CancelOrders, CancelReason, CancelReplaceOrder, CreateEvent, CreateMarket,
-        Deposit, Event, EventId, EventInfo, EventOracleSource, EventStatus, ExecError,
-        FailDepositReason, FillId, MarkSourceMode, MarketConfig, MarketId, MarketKind, Order,
-        OrderEntry, OrderId, OrderKind, Outcome, PlaceOrder, PlaceOrders, Position, ResolveEvent,
-        RevokeAgent, SetUserMarketLeverage, Side, TimeInForce, Withdraw, WithdrawRequest,
-        WithdrawalStatus, BINARY_PRICE_MAX, DEFAULT_CEX_COMPOSITE_STALENESS_MS,
-        DEFAULT_MAX_MARK_SPREAD_BPS,
+        Event, EventId, EventInfo, EventOracleSource, EventStatus, ExecError, FailDepositReason,
+        FillId, MarkSourceMode, MarketConfig, MarketId, MarketKind, Order, OrderEntry, OrderId,
+        OrderKind, Outcome, PlaceOrder, PlaceOrders, Position, ResolveEvent, RevokeAgent,
+        SetUserMarketLeverage, Side, TimeInForce, WithdrawRequest, WithdrawalStatus,
+        BINARY_PRICE_MAX, DEFAULT_CEX_COMPOSITE_STALENESS_MS, DEFAULT_MAX_MARK_SPREAD_BPS,
     };
 }

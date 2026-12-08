@@ -1,0 +1,73 @@
+name: issue triage
+
+# Checks that every issue carries the values its type needs: a Bug its DEC-278
+# values (Severity, Likelihood, Priority, Environment, milestone) and a Sub-type;
+# a Task a Priority and a Sub-type; a Feature a Priority. A missing value gets the
+# `needs-triage` label and one comment naming exactly what to set; the label
+# comes off once the values are set.
+#
+# Issue field changes fire no workflow event, so a daily sweep re-checks
+# every open `needs-triage` issue. The issue events below catch the type and
+# milestone as they change.
+#
+# Public-safe: the built-in token only, scoped to this repository's issues.
+# Issue events and schedules run the workflow and script from the default
+# branch, so an issue author cannot change the checker; the script never
+# reads the issue title or body.
+
+on:
+  issues:
+    types: [opened, reopened, typed, untyped, milestoned, demilestoned]
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/issue-triage.yml
+      - .github/scripts/issue_triage.py
+      - .github/scripts/issue_triage_test.py
+
+concurrency:
+  group: issue-triage-${{ github.event_name == 'pull_request' && github.ref || github.event.issue.number || 'sweep' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: issue triage self-test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: python3 -B .github/scripts/issue_triage_test.py
+
+  triage:
+    name: issue triage
+    if: github.event_name != 'pull_request' && github.event.repository.has_issues
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: self-test
+        run: python3 -B .github/scripts/issue_triage_test.py
+      - name: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ -n "$ISSUE_NUMBER" ]; then
+            python3 .github/scripts/issue_triage.py "$ISSUE_NUMBER"
+          else
+            python3 .github/scripts/issue_triage.py --sweep
+          fi
