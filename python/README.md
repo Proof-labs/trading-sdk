@@ -70,15 +70,13 @@ See the full API at `help(proof_trading_sdk)`.
 ```python
 authorities = client.authorities()
 config = client.liquidation_config()
-print(authorities.relayer, config.sequence, config.config.takeover_discount_bps)
+print(authorities.oracle, config.sequence, config.config.takeover_discount_bps)
 ```
 
-`authorities()` reads `/v1/admin/authorities` as `AuthoritiesSnapshot`: three
-lists of 20-byte addresses (`relayer`, `oracle`, `custody`); the retired
-composite-feeder, market-parameters and scheduled-operations slots are
-dropped. Empty
-sets are valid; a failed read raises
-instead of returning empty sets. Membership facts do not prove that a proposed
+`authorities()` reads `/v1/admin/authorities` as `AuthoritiesSnapshot`: the
+oracle list of 20-byte addresses (`oracle`), the only authority list left; the
+five retired slots of the engine's response are dropped. An empty set is
+valid; a failed read raises instead of returning an empty set. Membership facts do not prove that a proposed
 action is authorized or that the response is authentic.
 
 `liquidation_config()` reads `/v1/liquidation-config` as `LiquidationConfigInfo`
@@ -545,7 +543,7 @@ unsupported. See [availability](../README.md#setusermarketleverage-availability)
   `CancelReplaceOrder`, `AmendOrder`, `AtomicBasketOrder`,
   `SetPositionTriggers`, `CancelPositionTriggers`,
   `SetUserMarketLeverage`, `ApproveAgent`, `RevokeAgent`, `CreateSubAccount`,
-  `SubAccountTransfer`, `Deposit`, `Withdraw`, `WithdrawRequest`.
+  `SubAccountTransfer`, `WithdrawRequest`.
 - **Operator (privileged):** `SubmitOracleObservation`, `VoteDeposit`,
   `VoteWithdrawalPaid`, `VoteWithdrawalPayoutDead`, `VotePauseBridge`,
   `RecordWithdrawalPayout`, `ResolveEvent`. Markets are created and changed
