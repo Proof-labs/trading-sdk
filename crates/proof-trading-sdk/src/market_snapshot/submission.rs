@@ -601,10 +601,11 @@ mod tests {
         };
         let action = Action::PlaceOrders(PlaceOrders {
             owner: [0xff; 20],
-            orders: EntryList::try_from(vec![worst; MAX_LIST_ENTRIES]).unwrap(),
+            orders: EntryList::try_from(vec![worst; MAX_LIST_ENTRIES])
+                .expect("MAX_LIST_ENTRIES entries fit an EntryList"),
         });
-        let tx =
-            crate::codec::encode_signed_tx(&action, u64::MAX, &[0xff; 32], &[0xff; 64]).unwrap();
+        let tx = crate::codec::encode_signed_tx(&action, u64::MAX, &[0xff; 32], &[0xff; 64])
+            .expect("a full order list encodes");
         assert!(
             tx.len() <= MAX_SIGNED_SUBMISSION_BYTES,
             "{} bytes",
