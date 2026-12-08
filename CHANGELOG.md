@@ -67,6 +67,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **TypeScript:** shared legacy GET and `/info` reads use a five-second
+  default fetch-and-body deadline and an 8 MiB JSON envelope limit. Configure
+  `readOptions` on `ExchangeClient`, or pass options to `queryOrderbook` and
+  `queryMarkets`. Check `GatewayHttpError.status` for HTTP failures and
+  `GatewayReadError.kind` for transport, deadline, or malformed JSON failures;
+  caller cancellation preserves the `AbortSignal` reason.
 - **Rust core:** signed submissions may be up to 12,276 bytes, the most the
   gateway's 16 KiB `/exchange` body takes after base64. The old 4,096-byte
   client limit refused full 100-entry order lists locally (`InvalidInput`)
