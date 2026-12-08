@@ -3,6 +3,8 @@
  * question, settlement time and oracle rule. Spec: ProofOfBrain
  * `delivery/epics/event-short-name.md`.
  *
+ * Pure TypeScript: unlike the codec, it needs no `await ready()`.
+ *
  * Tables are append-only: add entries with their test vectors, never change
  * or remove one.
  */
@@ -27,6 +29,7 @@ export type EventLabelRule =
 export interface EventLabelEvent {
   eventId: number;
   question: string;
+  /** Epoch milliseconds, UTC. */
   settlementMs: bigint;
   oracleSource?: EventLabelRule | null;
   /** The first entry's underlying is an `UnderlyingPriceVsStrike` rule's
@@ -41,15 +44,23 @@ export interface EventLabelOptions {
 }
 
 export type EventLabelRefusal =
+  /** The question does not start with `Will ` and a subject-table entry. */
   | { kind: "Subject" }
+  /** No comparison, range or verb-table entry follows the subject, or a
+   *  number does not parse. */
   | { kind: "Predicate" }
+  /** `word` is the negation found (`not`, `n't`, `never`, `no longer`). */
   | { kind: "Negation"; word: string }
   /** A second condition; `word` joins it (`or`, `and`, `while`). */
   | { kind: "Or"; word: string }
+  /** A range whose first number is not below its second. */
   | { kind: "RangeOrder" }
-  /** {@link checkEventQuestion} only. */
+  /** {@link checkEventQuestion} only: the oracle rule's market has no
+   *  ticker. */
   | { kind: "RuleUnresolved" }
-  /** {@link checkEventQuestion} only. */
+  /** {@link checkEventQuestion} only: the question and the oracle rule
+   *  disagree on `part`; `question` and `rule` hold each side's value
+   *  (`BTC`, `>=`, `84078.455`). */
   | {
       kind: "RuleMismatch";
       part: "subject" | "comparison" | "number";
@@ -57,8 +68,9 @@ export type EventLabelRefusal =
       rule: string;
     };
 
-/** `label` is what a surface shows; when not `ok` it is the question's own
- *  words, compressed. */
+/** `label` is what a surface shows. When not `ok` it is the question's own
+ *  words, up to 32 characters plus `…`, then ` · DATE`; or `EV{id}|DATE`
+ *  when no words are left. */
 export type EventLabelResult =
   | { ok: true; label: string }
   | { ok: false; label: string; refusal: EventLabelRefusal };
@@ -280,13 +292,20 @@ function ruleMismatch(
   const { n, s } = q.comparison.value;
   if (
     q.comparison.isRate ||
-    s > 6 ||
-    n * 10n ** BigInt(6 - s) !== rule.strikePrice
+    s > MICRO_USDC_DECIMALS ||
+    n * 10n ** BigInt(MICRO_USDC_DECIMALS - s) !== rule.strikePrice
   ) {
-    return mismatch("number", decString(n, s), decString(rule.strikePrice, 6));
+    return mismatch(
+      "number",
+      decString(n, s),
+      decString(rule.strikePrice, MICRO_USDC_DECIMALS),
+    );
   }
   return null;
 }
+
+/** A strike is micro-USDC; a rate (`%`, `bp`) never equals one. */
+const MICRO_USDC_DECIMALS = 6;
 
 const SYMBOLS: Record<PriceComparison, string> = {
   GreaterThan: ">",
@@ -436,7 +455,7 @@ function longestMatch(
     const e = entry.toLowerCase().replace(/\s+/g, " ");
     if (!text.startsWith(e)) continue;
     const next = text.charAt(e.length);
-    if (next !== "" && /[a-z0-9]/.test(next)) continue;
+    if (/^[a-z0-9]|^[.\-'][a-z0-9]/.test(text.slice(e.length))) continue;
     if (!best || e.length > best.length) best = { length: e.length, code };
   }
   return best;
@@ -632,7 +651,9 @@ function labelDate(
   const y = d.getUTCFullYear();
   const shown = Date.UTC(y, d.getUTCMonth(), d.getUTCDate());
 
-  // Date.UTC rolls 29 February into 1 March, as the spec counts it.
+  // The year shows when the date is later than today's month and day next
+  // year, or on or before them last year. Date.UTC rolls 29 February into
+  // 1 March, as the spec counts it.
   const ty = today.getUTCFullYear();
   const tm = today.getUTCMonth();
   const td = today.getUTCDate();

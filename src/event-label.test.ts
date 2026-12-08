@@ -14,6 +14,7 @@ import {
   type EventLabelTables,
 } from "./event-label.js";
 
+// Fixed so the `'YY` suffix does not drift.
 const TODAY = new Date("2026-12-02T09:30:00Z");
 
 const TICKERS: Record<number, string> = { 1: "BTC", 3: "SOL" };
@@ -843,6 +844,11 @@ describe("event label: constructed questions", () => {
       expect(
         EVENT_LABEL_TABLES[key].slice(0, SPEC_INITIAL[key].length),
       ).toEqual(SPEC_INITIAL[key]);
+    }
+  });
+
+  it("the shipped tables hold every entry the spec lists", () => {
+    for (const key of ["subjects", "verbs", "objects"] as const) {
       for (const entry of WITH_ENTRIES[key]) {
         expect(EVENT_LABEL_TABLES[key]).toContainEqual(entry);
       }
@@ -873,80 +879,305 @@ describe("event label: constructed questions", () => {
   });
 });
 
+interface ShippedVector {
+  /** The table entry the question must match. */
+  entry: string;
+  question: string;
+  settlement: string;
+  label: string;
+}
+
 /** One vector per shipped verb beyond the spec's initial four. */
-const SHIPPED_VERBS: [string, string][] = [
-  [
-    "Will the Fed hike 25bp at the January 27, 2027 FOMC meeting?",
-    "FED|HIKE25|JUL1",
-  ],
-  [
-    "Will the Fed lower rates at the January 27, 2027 FOMC meeting?",
-    "FED|CUT|JUL1",
-  ],
-  [
-    "Will the Fed hold rates at the January 27, 2027 FOMC meeting?",
-    "FED|HOLD|JUL1",
-  ],
-  ["Will the Fed pause at the January 27, 2027 FOMC meeting?", "FED|HOLD|JUL1"],
-  ["Will BTC touch $150K by June 30, 2027?", "BTC|HIT150K|JUN30"],
-  ["Will BTC drop to $50K by June 30, 2027?", "BTC|DROP50K|JUN30"],
-  ["Will BTC fall to $50K by June 30, 2027?", "BTC|DROP50K|JUN30"],
-  ["Will SOL dip to $90 by June 30, 2027?", "SOL|DROP90|JUN30"],
-  ["Will ETH flip BTC by June 30, 2027?", "ETH|FLIP|JUN30"],
-  ["Will the Fed be ousted as regulator by June 30, 2027?", "FED|OUT|JUN30"],
-  ["Will the Fed be fired as regulator by June 30, 2027?", "FED|OUT|JUN30"],
-  ["Will the Fed get fired from the board by June 30, 2027?", "FED|OUT|JUN30"],
-  ["Will the Fed resign as regulator by June 30, 2027?", "FED|OUT|JUN30"],
-  ["Will the Fed step down as regulator by June 30, 2027?", "FED|OUT|JUN30"],
-  ["Will BTC win the 2028 election?", "BTC|WIN-PRES|JUL1"],
-  ["Will BTC lose the 2028 election?", "BTC|LOSE-PRES|JUL1"],
-  ["Will the Fed be elected by June 30, 2027?", "FED|ELECTED|JUN30"],
-  ["Will the Fed be impeached by June 30, 2027?", "FED|IMPEACHED|JUN30"],
-  ["Will ETH release Pectra by June 30, 2027?", "ETH|SHIP|JUN30"],
-  ["Will SOL launch Firedancer by June 30, 2027?", "SOL|SHIP|JUN30"],
-  ["Will ETH ship Pectra by June 30, 2027?", "ETH|SHIP|JUN30"],
-  ["Will the Fed announce QE by June 30, 2027?", "FED|ANNOUNCE|JUN30"],
-  ["Will the Fed be approved by June 30, 2027?", "FED|APPROVED|JUN30"],
-  ["Will the Fed approve a merger by June 30, 2027?", "FED|APPROVE|JUN30"],
-  ["Will the Fed ban stablecoins by June 30, 2027?", "FED|BAN|JUN30"],
-  ["Will the Fed pass a rule by June 30, 2027?", "FED|PASS|JUN30"],
-  ["Will the Fed sign a deal by June 30, 2027?", "FED|SIGN|JUN30"],
-  ["Will the Fed acquire a bank by June 30, 2027?", "FED|ACQUIRE|JUN30"],
-  ["Will the Fed go public by June 30, 2027?", "FED|IPO|JUN30"],
-  ["Will SOL list on Nasdaq by June 30, 2027?", "SOL|LIST|JUN30"],
-  ["Will SOL be listed on Nasdaq by June 30, 2027?", "SOL|LIST|JUN30"],
-  ["Will the Fed default on its debt by June 30, 2027?", "FED|DEFAULT|JUN30"],
-  ["Will the Fed invade a market by June 30, 2027?", "FED|INVADE|JUN30"],
-  [
-    "Will ETH deliver more than 2 million blocks by June 30, 2027?",
-    "ETH|DELIV>2M|JUN30",
-  ],
-  [
-    "Will the S&P 500 grow more than 10% by June 30, 2027?",
-    "SPX|GROW>10%|JUN30",
-  ],
-  ["Will the Fed meet the ECB by June 30, 2027?", "FED|MEET|JUN30"],
+const SHIPPED_VERBS: ShippedVector[] = [
+  {
+    entry: "hike",
+    question: "Will the Fed hike 25bp at the January 27, 2027 FOMC meeting?",
+    settlement: "2027-01-27T19:00Z",
+    label: "FED|HIKE25|JAN27",
+  },
+  {
+    entry: "lower",
+    question: "Will the Fed lower rates at the March 17, 2027 FOMC meeting?",
+    settlement: "2027-03-17T18:00Z",
+    label: "FED|CUT|MAR17",
+  },
+  {
+    entry: "hold",
+    question: "Will the Fed hold rates at the January 27, 2027 FOMC meeting?",
+    settlement: "2027-01-27T19:00Z",
+    label: "FED|HOLD|JAN27",
+  },
+  {
+    entry: "pause",
+    question: "Will the Fed pause at the March 17, 2027 FOMC meeting?",
+    settlement: "2027-03-17T18:00Z",
+    label: "FED|HOLD|MAR17",
+  },
+  {
+    entry: "touch",
+    question: "Will BTC touch $150K by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "BTC|HIT150K|JUN30",
+  },
+  {
+    entry: "drop to",
+    question: "Will BTC drop to $50K by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "BTC|DROP50K|JUN30",
+  },
+  {
+    entry: "fall to",
+    question: "Will ETH fall to $1,500 by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "ETH|DROP1.5K|JUN30",
+  },
+  {
+    entry: "dip to",
+    question: "Will SOL dip to $90 by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "SOL|DROP90|JUN30",
+  },
+  {
+    entry: "flip",
+    question: "Will Ethereum flip Bitcoin by the end of 2027?",
+    settlement: "2028-01-01T00:00Z",
+    label: "ETH|FLIP|DEC31'27",
+  },
+  {
+    entry: "be ousted as",
+    question: "Will Jensen Huang be ousted as Nvidia CEO by the end of 2026?",
+    settlement: "2027-01-01T00:00Z",
+    label: "HUANG|OUT|DEC31",
+  },
+  {
+    entry: "be fired as",
+    question: "Will Huang be fired as Nvidia CEO by the end of 2026?",
+    settlement: "2027-01-01T00:00Z",
+    label: "HUANG|OUT|DEC31",
+  },
+  {
+    entry: "get fired from",
+    question: "Will Jensen Huang get fired from Nvidia by the end of 2026?",
+    settlement: "2027-01-01T00:00Z",
+    label: "HUANG|OUT|DEC31",
+  },
+  {
+    entry: "resign as",
+    question: "Will Huang resign as Nvidia CEO by the end of 2026?",
+    settlement: "2027-01-01T00:00Z",
+    label: "HUANG|OUT|DEC31",
+  },
+  {
+    entry: "step down as",
+    question: "Will Jensen Huang step down as Nvidia CEO by the end of 2026?",
+    settlement: "2027-01-01T00:00Z",
+    label: "HUANG|OUT|DEC31",
+  },
+  {
+    entry: "win",
+    question: "Will Trump win the 2028 election?",
+    settlement: "2028-11-08T00:00Z",
+    label: "TRUMP|WIN-PRES|NOV8'28",
+  },
+  {
+    entry: "lose",
+    question: "Will Trump lose the 2028 election?",
+    settlement: "2028-11-08T00:00Z",
+    label: "TRUMP|LOSE-PRES|NOV8'28",
+  },
+  {
+    entry: "be elected",
+    question: "Will Trump be elected by November 8, 2028?",
+    settlement: "2028-11-09T00:00Z",
+    label: "TRUMP|ELECTED|NOV9'28",
+  },
+  {
+    entry: "be impeached",
+    question: "Will Trump be impeached by the end of 2027?",
+    settlement: "2028-01-01T00:00Z",
+    label: "TRUMP|IMPEACHED|DEC31'27",
+  },
+  {
+    entry: "release",
+    question: "Will OpenAI release GPT-6 by March 31, 2027?",
+    settlement: "2027-04-01T00:00Z",
+    label: "OPENAI|SHIP-GPT6|MAR31",
+  },
+  {
+    entry: "launch",
+    question: "Will OpenAI launch GPT-6 by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "OPENAI|SHIP-GPT6|JUN30",
+  },
+  {
+    entry: "ship",
+    question: "Will OpenAI ship GPT-6 by the end of 2027?",
+    settlement: "2028-01-01T00:00Z",
+    label: "OPENAI|SHIP-GPT6|DEC31'27",
+  },
+  {
+    entry: "announce",
+    question: "Will Tesla announce a robotaxi by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "TSLA|ANNOUNCE|JUN30",
+  },
+  {
+    entry: "be approved",
+    question: "Will a spot SOL ETF be approved by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "SOLETF|APPROVED|JUN30",
+  },
+  {
+    entry: "approve",
+    question: "Will the Fed approve a stablecoin bank by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "FED|APPROVE|JUN30",
+  },
+  {
+    entry: "ban",
+    question: "Will China ban Bitcoin mining by the end of 2027?",
+    settlement: "2028-01-01T00:00Z",
+    label: "CHINA|BAN|DEC31'27",
+  },
+  {
+    entry: "pass",
+    question: "Will BTC pass $150,000 by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "BTC|PASS150K|JUN30",
+  },
+  {
+    entry: "sign",
+    question: "Will Trump sign a crypto bill by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "TRUMP|SIGN|JUN30",
+  },
+  {
+    entry: "acquire",
+    question: "Will Nvidia acquire a chip maker by the end of 2027?",
+    settlement: "2028-01-01T00:00Z",
+    label: "NVDA|ACQUIRE|DEC31'27",
+  },
+  {
+    entry: "go public",
+    question: "Will OpenAI go public by the end of 2027?",
+    settlement: "2028-01-01T00:00Z",
+    label: "OPENAI|IPO|DEC31'27",
+  },
+  {
+    entry: "list on",
+    question: "Will OpenAI list on Nasdaq by the end of 2027?",
+    settlement: "2028-01-01T00:00Z",
+    label: "OPENAI|LIST|DEC31'27",
+  },
+  {
+    entry: "be listed on",
+    question: "Will OpenAI be listed on Nasdaq by the end of 2027?",
+    settlement: "2028-01-01T00:00Z",
+    label: "OPENAI|LIST|DEC31'27",
+  },
+  {
+    entry: "default on",
+    question: "Will China default on its debt by the end of 2027?",
+    settlement: "2028-01-01T00:00Z",
+    label: "CHINA|DEFAULT|DEC31'27",
+  },
+  {
+    entry: "invade",
+    question: "Will China invade Taiwan before 2028?",
+    settlement: "2028-01-01T00:00Z",
+    label: "CHINA|INVADE-TW|DEC31'27",
+  },
+  {
+    entry: "deliver",
+    question: "Will Tesla deliver more than 2 million cars in 2027?",
+    settlement: "2028-01-01T00:00Z",
+    label: "TSLA|DELIV>2M|DEC31'27",
+  },
+  {
+    entry: "grow",
+    question: "Will US CPI inflation grow more than 3% by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "CPI|GROW>3%|JUN30",
+  },
+  {
+    entry: "meet",
+    question: "Will Trump meet the Pope by June 30, 2027?",
+    settlement: "2027-07-01T00:00Z",
+    label: "TRUMP|MEET|JUN30",
+  },
 ];
 
+/** `tables` with the code of `entry` in `key` replaced by a marker. */
+function marked(key: keyof EventLabelTables, entry: string): EventLabelTables {
+  return {
+    ...EVENT_LABEL_TABLES,
+    [key]: EVENT_LABEL_TABLES[key].map(([text, code]) =>
+      text === entry ? [text, "MARKED"] : [text, code],
+    ),
+  };
+}
+
 describe("event label: shipped verbs", () => {
-  it.each(SHIPPED_VERBS)("%s → %s", (question, label) => {
+  it.each(SHIPPED_VERBS)("$question → $label", (v) => {
+    expect(derive(EVENT_LABEL_TABLES, v.question, v.settlement).label).toBe(
+      v.label,
+    );
+  });
+
+  it.each(SHIPPED_VERBS)("$question matches the verb $entry", (v) => {
+    const r = derive(marked("verbs", v.entry), v.question, v.settlement);
+    expect(r.label).toContain("|MARKED");
+  });
+
+  it("has one vector for every shipped verb beyond the spec's initial ones", () => {
+    const shipped = EVENT_LABEL_TABLES.verbs
+      .slice(SPEC_INITIAL.verbs.length)
+      .map(([v]) => v);
+    expect(SHIPPED_VERBS.map((v) => v.entry).sort()).toEqual(shipped.sort());
+  });
+
+  it.each([
+    "Will BTC drop $50K by June 30, 2027?",
+    "Will BTC fall $5,000 by June 30, 2027?",
+    "Will SOL dip below $90 by June 30, 2027?",
+  ])("%s refuses: the verb needs its `to`", (question) => {
+    const r = derive(EVENT_LABEL_TABLES, question, "2027-07-01T00:00Z");
+    expect(outcome(r)).toBe("Predicate");
+  });
+});
+
+describe("event label: shipped subjects and objects", () => {
+  it.each(EVENT_LABEL_TABLES.subjects.slice(SPEC_INITIAL.subjects.length))(
+    "subject %s is matched by its own entry",
+    (entry) => {
+      const r = derive(
+        marked("subjects", entry),
+        `Will ${entry} hit $100 by June 30, 2027?`,
+        "2027-07-01T00:00Z",
+      );
+      expect(r.label).toBe("MARKED|HIT100|JUN30");
+    },
+  );
+
+  it.each(EVENT_LABEL_TABLES.objects)(
+    "object %s is matched by its own entry",
+    (entry) => {
+      const r = derive(
+        marked("objects", entry),
+        `Will OpenAI release ${entry} by June 30, 2027?`,
+        "2027-07-01T00:00Z",
+      );
+      expect(r.label).toBe("OPENAI|SHIP-MARKED|JUN30");
+    },
+  );
+
+  it.each([
+    ["Will OpenAI release GPT-6.5 by June 30, 2027?", "OPENAI|SHIP|JUN30"],
+    ["Will OpenAI release GPT-6-mini by June 30, 2027?", "OPENAI|SHIP|JUN30"],
+  ])("%s does not take the GPT-6 object", (question, label) => {
     expect(
       derive(EVENT_LABEL_TABLES, question, "2027-07-01T00:00Z").label,
     ).toBe(label);
-  });
-
-  it("has a vector for every shipped verb", () => {
-    const covered = new Set(
-      SHIPPED_VERBS.map(([q]) => {
-        const text = q.toLowerCase();
-        return EVENT_LABEL_TABLES.verbs
-          .filter(([v]) => text.includes(` ${v.toLowerCase()} `))
-          .map(([v]) => v);
-      }).flat(),
-    );
-    for (const [verb] of EVENT_LABEL_TABLES.verbs.slice(4)) {
-      expect(covered).toContain(verb);
-    }
   });
 });
 
