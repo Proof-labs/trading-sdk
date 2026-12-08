@@ -286,6 +286,21 @@ describe("ExchangeClient httpTransport", () => {
     });
   });
 
+  it("types undecodable data on successful reads as malformed", async () => {
+    const shortLevel = btoa(String.fromCharCode(...encode([[[100, 2]], []])));
+    const { transport } = recording((url) =>
+      json({ data: url.endsWith("/orderbook/7") ? shortLevel : "!" }),
+    );
+    const client = new ExchangeClient({ httpTransport: transport });
+    for (const read of [client.queryFunding(1), client.queryOrderbook(7)]) {
+      await expect(read).rejects.toMatchObject({
+        name: "GatewayReadError",
+        kind: "malformed",
+        field: "data",
+      });
+    }
+  });
+
   it.each([
     { name: "network error", cause: new TypeError("failed to fetch") },
     {

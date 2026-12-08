@@ -1669,8 +1669,11 @@ export class ExchangeClient {
     try {
       return wasm.decode_read(wasm.ReadKind[kind], bytes);
     } catch (e) {
-      throw new Error(
+      throw new GatewayReadError(
+        "malformed",
+        "data",
         `${kind} decode: ${e instanceof Error ? e.message : String(e)}`,
+        { cause: e },
       );
     }
   }
@@ -1688,11 +1691,15 @@ export class ExchangeClient {
     return asReadError("data", () => {
       const bytes = fromBase64(requireEncodedData(json, path));
       const raw = strictDecodeMessagePack(bytes) as [unknown[], unknown[]];
-      const parseLevel = (arr: unknown[]): OrderbookLevel => ({
-        price: BigInt(arr[0] as number | bigint),
-        totalQty: BigInt(arr[1] as number | bigint),
-        orderCount: Number(arr[2]),
-      });
+      const parseLevel = (arr: unknown[]): OrderbookLevel => {
+        if (!Array.isArray(arr) || arr.length !== 3)
+          throw new GatewayReadError("malformed", "data", "orderbook level");
+        return {
+          price: BigInt(arr[0] as number | bigint),
+          totalQty: BigInt(arr[1] as number | bigint),
+          orderCount: Number(arr[2]),
+        };
+      };
       return {
         bids: (raw[0] as unknown[][]).map(parseLevel),
         asks: (raw[1] as unknown[][]).map(parseLevel),
@@ -2134,7 +2141,9 @@ export class ExchangeClient {
       )
     )
       throw new Error("Invalid order status data envelope");
-    const order = getWasm().decode_order_status(fromBase64(encoded), orderId);
+    const order = asReadError("data", () =>
+      getWasm().decode_order_status(fromBase64(encoded), orderId),
+    );
     return order === null ? null : openOrdersFromWasm([order])[0];
   }
 
@@ -2163,7 +2172,9 @@ export class ExchangeClient {
     )
       throw new Error("Invalid open orders data envelope");
     const bytes = fromBase64(encoded);
-    return openOrdersFromWasm(getWasm().decode_open_orders(bytes, owner));
+    return openOrdersFromWasm(
+      asReadError("data", () => getWasm().decode_open_orders(bytes, owner)),
+    );
   }
 
   /** Fetch a withdrawal record by unsigned 64-bit id. Returns `null` when
@@ -3177,10 +3188,12 @@ function accountWsAuthMessage(
 const LEGACY_READ_MAX_BYTES = 8 * 1024 * 1024;
 
 function strictDecodeMessagePack(bytes: Uint8Array): unknown {
-  // Decode first so a payload the decoder already refuses keeps its message.
-  const value = msgpackDecoder.decode(bytes);
-  rejectFloats(bytes);
-  return value;
+  return asReadError("data", () => {
+    // Decode first so a payload the decoder already refuses keeps its message.
+    const value = msgpackDecoder.decode(bytes);
+    rejectFloats(bytes);
+    return value;
+  });
 }
 
 /**
@@ -3226,7 +3239,7 @@ function toBytes(v: unknown): Uint8Array {
 }
 
 function fromBase64(b64: string): Uint8Array {
-  const raw = atob(b64);
+  const raw = asReadError("data", () => atob(b64));
   const arr = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
   return arr;
