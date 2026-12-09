@@ -57,13 +57,13 @@ fn positive_height(text: &str) -> Result<BlockHeight, SnapshotError> {
 }
 
 fn positive_decimal(text: &str) -> Result<u64, SnapshotError> {
-    super::values::positive_decimal(text).ok_or(SnapshotError::Malformed)
+    super::text::positive_decimal(text).ok_or(SnapshotError::Malformed)
 }
 
 /// The exact-hash rule both receipt reads share: a well-formed hash that is
 /// not the requested one is a mismatch, not a malformed body.
 pub(super) fn matching_hash(text: &str, expected: TxHash) -> Result<(), SnapshotError> {
-    let read: [u8; 32] = super::values::hex_array(text).ok_or(SnapshotError::Malformed)?;
+    let read: [u8; 32] = super::text::hex_array(text).ok_or(SnapshotError::Malformed)?;
     if read != expected.bytes() {
         return Err(SnapshotError::HashMismatch);
     }

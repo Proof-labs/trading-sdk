@@ -57,6 +57,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Breaking (Python):** Bridge reads use the shared Rust decoder. Payout
+  config returns `None` only for explicit MessagePack nil, not for a missing,
+  empty, or non-string `data` value. Invalid Base64 and malformed MessagePack
+  (including trailing bytes) raise `CodecError`. Duplicate map keys still
+  raise `CodecError`. Error messages now include the bridge route and decoder
+  detail. The decoder accepts byte arrays for fixed-width byte fields and
+  parked cursors. It checks integer widths and recognized fields that Python
+  previously ignored, including deposit token accounts.
 - **Breaking (Rust, `proof-trading-sdk`):** Import `Deposit` and `Withdraw`
   from `proof_trading_sdk::types` instead of `proof_trading_sdk::errors::prelude`.
   The incumbent wire still supports both types.

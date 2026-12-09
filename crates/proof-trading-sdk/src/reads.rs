@@ -1,10 +1,15 @@
 //! Node read responses decoded as their wire types, tolerating fields an
-//! engine appends to a record after the pinned wire.
+//! engine appends to a record after the pinned wire, and the cursor of the
+//! pending-deposits route.
 //!
 //! The engine extends a stored record by appending a `#[serde(default)]`
 //! field. `rmp_serde` refuses a record array longer than its struct, so each
 //! record is cut to the pinned width before the typed decode. A record
 //! shorter than its struct is left for serde (missing defaults fill in).
+//!
+//! The pending-deposits cursor names the last transfer a page scanned. Both
+//! client bindings encode it with [`deposit_cursor_bytes`], so the route's
+//! layout is written once.
 
 use std::collections::HashSet;
 use std::io::Cursor;
@@ -12,7 +17,30 @@ use std::io::Cursor;
 use rmpv::Value;
 use serde::de::DeserializeOwned;
 
-use crate::types::{EventId, EventInfo};
+use crate::bridge::LocatorSuffix;
+use crate::types::{DepositLocator, EventId, EventInfo};
+
+/// The Solana transaction signature at the head of a pending-deposits cursor.
+pub const DEPOSIT_CURSOR_SIGNATURE_LEN: usize = 64;
+/// The length of a pending-deposits cursor: the transfer signature, then the
+/// locator's dedup-key suffix.
+pub const DEPOSIT_CURSOR_LEN: usize = DEPOSIT_CURSOR_SIGNATURE_LEN + LocatorSuffix::LEN;
+
+/// Encode the pending-deposits `cursor` parameter from the transfer a page
+/// ended on: `signature`, then `locator` as proof-wire's dedup-key suffix,
+/// `top_index` and `inner_index` as big-endian `u16` with `0xffff` for an
+/// absent inner index. An inner index of `0xffff` is that sentinel, so a
+/// locator carrying it encodes as an absent index. The encoder refuses no
+/// locator; each binding checks its own inputs.
+pub fn deposit_cursor_bytes(
+    signature: &[u8; DEPOSIT_CURSOR_SIGNATURE_LEN],
+    locator: DepositLocator,
+) -> [u8; DEPOSIT_CURSOR_LEN] {
+    let mut cursor = [0; DEPOSIT_CURSOR_LEN];
+    cursor[..DEPOSIT_CURSOR_SIGNATURE_LEN].copy_from_slice(signature);
+    cursor[DEPOSIT_CURSOR_SIGNATURE_LEN..].copy_from_slice(&locator.id_suffix());
+    cursor
+}
 
 /// Where a read's records sit in the MessagePack value.
 #[derive(Clone, Copy, Debug)]
