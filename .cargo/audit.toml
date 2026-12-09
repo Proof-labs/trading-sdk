@@ -1,0 +1,19 @@
+# cargo-audit configuration, read by the `cargo audit` job in
+# .github/workflows/security.yml. An ignored advisory is a documented,
+# time-boxed exception (deny.toml carries the same list): each entry says why
+# it does not reach what we ship and which issue removes it.
+[advisories]
+ignore = [
+    # RUSTSEC-2026-0620: curve25519-dalek 4.1.3 (through ed25519-dalek 2 and
+    # proof-wire), a scalar multiplication bug in the AVX-512 backend. That
+    # backend compiles only with a nightly rustc (build.rs sets cfg(nightly)
+    # only on the nightly channel, and every AVX-512 path needs the simd
+    # backend plus nightly). Everything this repository builds and publishes
+    # uses stable: the npm package's WebAssembly build (wasm32, no AVX-512),
+    # the PyPI wheels and the crates.io crates (publish.yml), and CI. A
+    # downstream Rust user who builds the crates.io crates on a nightly x86
+    # compiler with the simd backend could still compile the affected path,
+    # so trading-sdk #541 stays open for the upgrade to curve25519-dalek 5.1,
+    # which ed25519-dalek 2 does not accept yet; that upgrade drops this entry.
+    "RUSTSEC-2026-0620",
+]
