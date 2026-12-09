@@ -437,6 +437,8 @@ impl MarketsSnapshotClient {
     }
 }
 
+#[cfg(feature = "gateway")]
+mod text;
 mod values;
 pub use values::{Address, AppHash, BlockHeight, ChainBinding, MarketId, MicroUsdc, NodeId};
 

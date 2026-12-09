@@ -271,6 +271,10 @@ jobs:
       # crate — it links libpython and is covered by the `python` job.
       - name: Clippy (excl. PyO3)
         run: cargo clippy --workspace --exclude proof-trading-sdk-pyo3 --all-features --all-targets --locked -- -D warnings
+      # The WASM and PyO3 builds take the core without the `gateway` feature;
+      # `--all-features` above hides code that only that build leaves unused.
+      - name: Clippy core + WASM (no features)
+        run: cargo clippy -p proof-trading-sdk -p proof-trading-sdk-wasm --all-targets --locked -- -D warnings
       - name: Test workspace (excl. PyO3)
         run: cargo test --workspace --exclude proof-trading-sdk-pyo3 --locked
       # Optional native transport: only task-owned loopback contract fixtures;
