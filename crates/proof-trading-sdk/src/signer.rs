@@ -34,6 +34,7 @@ pub fn verify_raw_signature(public_key: &[u8], signature: &[u8], message: &[u8])
 
 /// Failure from a signing backend.
 #[derive(Debug, derive_more::Display)]
+#[non_exhaustive]
 pub enum SignerError {
     /// The backend (device / HSM / remote service) failed to sign.
     #[display("signing backend error: {_0}")]
@@ -41,6 +42,9 @@ pub enum SignerError {
     /// The backend returned a signature of the wrong length (expected 64).
     #[display("signer returned {_0}-byte signature, expected 64")]
     InvalidSignatureLength(usize),
+    /// The backend returned a signature that does not verify against its public key.
+    #[display("signer returned a signature that does not verify against its public key")]
+    SignatureMismatch,
 }
 
 impl std::error::Error for SignerError {}

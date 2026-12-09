@@ -79,6 +79,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   detail. The decoder accepts byte arrays for fixed-width byte fields and
   parked cursors. It checks integer widths and recognized fields that Python
   previously ignored, including deposit token accounts.
+- **Breaking (Rust, `proof-trading-sdk`):** `SignerError` is
+  `#[non_exhaustive]` and gains `SignatureMismatch`, returned when a backend's
+  bridge signature does not verify against its public key (previously a
+  `Backend` string). An exhaustive `match` on `SignerError` needs a wildcard
+  arm. Python's signing handle raises `ValueError` with "signer returned a
+  signature that does not verify against its public key".
 - **Breaking (Rust, `proof-trading-sdk`):** Import `Deposit` and `Withdraw`
   from `proof_trading_sdk::types` instead of `proof_trading_sdk::errors::prelude`.
   The incumbent wire still supports both types.

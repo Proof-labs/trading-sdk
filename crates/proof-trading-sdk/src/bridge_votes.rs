@@ -277,9 +277,7 @@ fn sign_preimage(signer: &dyn Signer, message: &[u8]) -> Result<OperatorSignatur
     let public_key = signer.public_key();
     let signature = signer.try_sign(message)?;
     if !verify_raw_signature(&public_key, &signature, message) {
-        return Err(SignerError::Backend(
-            "invalid bridge signature for the signer's public key".into(),
-        ));
+        return Err(SignerError::SignatureMismatch);
     }
     Ok(OperatorSignature::new(signature))
 }
@@ -395,7 +393,7 @@ mod tests {
 
         assert!(matches!(
             sign_vote_pause_bridge(&WrongKeySigner, binding(1)),
-            Err(SignerError::Backend(error)) if error.contains("invalid bridge signature")
+            Err(SignerError::SignatureMismatch)
         ));
     }
     const CHAIN: [u8; 32] = [0xC7; 32];
