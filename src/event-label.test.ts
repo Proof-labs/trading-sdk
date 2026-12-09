@@ -17,7 +17,7 @@ import {
 // Fixed so the `'YY` suffix does not drift.
 const TODAY = new Date("2026-12-02T09:30:00Z");
 
-const TICKERS: Record<number, string> = { 1: "BTC", 3: "SOL" };
+const TICKERS: Record<number, string> = { 1: "BTC", 3: "SOL", 9: "HYPE" };
 const tickerOf = (market: number) => TICKERS[market];
 
 const ms = (iso: string) => BigInt(Date.parse(iso));
@@ -1417,6 +1417,109 @@ describe("checkEventQuestion: a new event's question (WebAdmin)", () => {
         market: 99,
       } as EventLabelRule),
     ).toEqual({ ok: false, refusal: { kind: "RuleUnresolved" } });
+  });
+
+  it("refuses a rule whose comparison is Unknown", () => {
+    expect(
+      check("Will BTC be above $80,000 on Dec. 31?", {
+        ...rule,
+        comparison: "Unknown",
+      }),
+    ).toEqual({ ok: false, refusal: { kind: "RuleUnresolved" } });
+  });
+
+  describe("an UnderlyingPriceVsStrike rule with no attached conditional", () => {
+    const unattached: EventLabelRule = {
+      kind: "UnderlyingPriceVsStrike",
+      strikePrice: 80_000_000_000n,
+      comparison: "GreaterThan",
+    };
+
+    it("passes any table subject with the rule's comparison and number", () => {
+      for (const q of [
+        "Will BTC be above $80,000 on Dec. 31?",
+        "Will SOL be above $80,000 on Dec. 31?",
+      ]) {
+        expect(check(q, unattached)).toEqual({ ok: true });
+      }
+    });
+
+    it("still refuses a different comparison or number", () => {
+      expect(
+        check("Will BTC be above $90,000 on Dec. 31?", unattached),
+      ).toMatchObject({
+        ok: false,
+        refusal: { kind: "RuleMismatch", part: "number" },
+      });
+      expect(
+        check("Will BTC be below $80,000 on Dec. 31?", unattached),
+      ).toMatchObject({
+        ok: false,
+        refusal: { kind: "RuleMismatch", part: "comparison" },
+      });
+    });
+
+    it("still needs a table subject", () => {
+      expect(
+        check("Will HYPE be above $80,000 on Dec. 31?", unattached),
+      ).toEqual({ ok: false, refusal: { kind: "Subject" } });
+    });
+  });
+
+  it("checks an attached UnderlyingPriceVsStrike rule's subject", () => {
+    const attached = (question: string) =>
+      checkEventQuestion(
+        {
+          eventId: 50,
+          question,
+          settlementMs: ms("2026-12-31T21:00Z"),
+          oracleSource: {
+            kind: "UnderlyingPriceVsStrike",
+            strikePrice: 80_000_000_000n,
+            comparison: "GreaterThan",
+          },
+          attachedConditionals: [{ underlyingMarket: 3 }],
+        },
+        { tickerOf },
+      );
+    expect(attached("Will SOL be above $80,000 on Dec. 31?")).toEqual({
+      ok: true,
+    });
+    expect(attached("Will BTC be above $80,000 on Dec. 31?")).toEqual({
+      ok: false,
+      refusal: {
+        kind: "RuleMismatch",
+        part: "subject",
+        question: "BTC",
+        rule: "SOL",
+      },
+    });
+  });
+
+  it("takes the rule's ticker as a subject with no table entry", () => {
+    const hype: EventLabelRule = { ...rule, market: 9 } as EventLabelRule;
+    expect(check("Will HYPE be above $80,000 on Dec. 31?", hype)).toEqual({
+      ok: true,
+    });
+    expect(check("Will HYPE be above $80,000 on Dec. 31?")).toEqual({
+      ok: false,
+      refusal: { kind: "Subject" },
+    });
+    expect(check("Will HYPE be above $80,000 on Dec. 31?", null)).toEqual({
+      ok: false,
+      refusal: { kind: "Subject" },
+    });
+  });
+
+  it("names the comparison phrase of a second condition with no joiner", () => {
+    const r = check("Will BTC be above $80,000 at least once by Dec. 31?");
+    expect(r).toEqual({
+      ok: false,
+      refusal: { kind: "Or", word: "at least" },
+    });
+    if (!r.ok) {
+      expect(eventLabelRefusalMessage(r.refusal)).toContain("“at least”");
+    }
   });
 
   it("checks only the grammar for an event with no rule", () => {

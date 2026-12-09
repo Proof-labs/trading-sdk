@@ -51,7 +51,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Predicate`, `Negation`, `Or`, `RangeOrder`). `checkEventQuestion(event,
 { tickerOf })` checks a new event's question before it is proposed, also
   refusing a question that differs from the event's oracle rule
-  (`RuleMismatch`, `RuleUnresolved`). `disambiguateEventLabels` appends
+  (`RuleMismatch`, `RuleUnresolved`); the rule's ticker counts as a subject
+  without a table entry, and a rule with no market yet checks only the
+  comparison and number. `disambiguateEventLabels` appends
   ` #{id}` to labels shared within a list; `eventLabelRefusalMessage` words a
   refusal. TypeScript only, pure (no WASM); no wire change.
 

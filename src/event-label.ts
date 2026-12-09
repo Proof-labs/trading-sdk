@@ -51,12 +51,13 @@ export type EventLabelRefusal =
   | { kind: "Predicate" }
   /** `word` is the negation found (`not`, `n't`, `never`, `no longer`). */
   | { kind: "Negation"; word: string }
-  /** A second condition; `word` joins it (`or`, `and`, `while`). */
+  /** A second condition; `word` is its joiner (`or`, `and`) or, with none,
+   *  its comparison phrase (`at least`). */
   | { kind: "Or"; word: string }
   /** A range whose first number is not below its second. */
   | { kind: "RangeOrder" }
   /** {@link checkEventQuestion} only: the oracle rule's market has no
-   *  ticker. */
+   *  ticker, or its comparison is `"Unknown"`. */
   | { kind: "RuleUnresolved" }
   /** {@link checkEventQuestion} only: the question and the oracle rule
    *  disagree on `part`; `question` and `rule` hold each side's value
@@ -190,7 +191,10 @@ export function deriveEventLabelWithTables(
 }
 
 /** WebAdmin's check before proposing: a structured label and, with an
- *  oracle rule, a question whose subject, comparison and number equal it. */
+ *  oracle rule, a question whose subject, comparison and number equal it.
+ *  The rule's ticker is a subject even without a table entry. A rule with no
+ *  market yet (`UnderlyingPriceVsStrike`, no attached conditional) checks
+ *  only the comparison and number. */
 export function checkEventQuestion(
   event: EventLabelEvent,
   options: Pick<EventLabelOptions, "tickerOf">,
@@ -205,13 +209,28 @@ export function checkEventQuestionWithTables(
   options: Pick<EventLabelOptions, "tickerOf">,
 ): { ok: true } | { ok: false; refusal: EventLabelRefusal } {
   const question = event.question.replace(/\s+/g, " ").trim();
-  const parsed = parseQuestion(tables, question);
-  if (!parsed.ok) return parsed;
   const source = event.oracleSource;
-  if (!source || source.kind === "QuorumAttested") return { ok: true };
-  const rule = resolveRule(event, options.tickerOf);
-  if (!rule) return refuse({ kind: "RuleUnresolved" });
-  const mismatch = ruleMismatch(parsed.value, rule);
+  if (!source || source.kind === "QuorumAttested") {
+    const parsed = parseQuestion(tables, question);
+    return parsed.ok ? { ok: true } : parsed;
+  }
+  const market = ruleMarket(event);
+  const ticker = market === undefined ? null : options.tickerOf(market);
+  if ((market !== undefined && !ticker) || source.comparison === "Unknown") {
+    return refuse({ kind: "RuleUnresolved" });
+  }
+  const parsed = parseQuestion(
+    ticker
+      ? { ...tables, subjects: [...tables.subjects, [ticker, ticker]] }
+      : tables,
+    question,
+  );
+  if (!parsed.ok) return parsed;
+  const mismatch = ruleMismatch(parsed.value, {
+    ticker: ticker || null,
+    strikePrice: source.strikePrice,
+    comparison: source.comparison,
+  });
   return mismatch ? refuse(mismatch) : { ok: true };
 }
 
@@ -237,7 +256,7 @@ export function eventLabelRefusalMessage(refusal: EventLabelRefusal): string {
     case "Negation":
       return `the question is negated (“${refusal.word}”): rewrite it with the opposite comparison`;
     case "Or":
-      return `a second number joined by “${refusal.word}”: ask about one threshold or one range`;
+      return `a second condition (“${refusal.word}”): ask about one threshold or one range`;
     case "RangeOrder":
       return "the range's first number must be below its second";
     case "RuleUnresolved":
@@ -260,18 +279,26 @@ function resolveRule(
   const rule = event.oracleSource;
   if (!rule || rule.kind === "QuorumAttested") return null;
   if (rule.comparison === "Unknown") return null;
-  let market: number | undefined;
-  if (rule.kind === "MarketOracle") market = rule.market;
-  else market = event.attachedConditionals?.[0]?.underlyingMarket;
+  const market = ruleMarket(event);
   if (market === undefined) return null;
   const ticker = tickerOf(market);
   if (!ticker) return null;
   return { ticker, strikePrice: rule.strikePrice, comparison: rule.comparison };
 }
 
+/** `undefined` for an `UnderlyingPriceVsStrike` rule with no attached
+ *  conditional. */
+function ruleMarket(event: EventLabelEvent): number | undefined {
+  const rule = event.oracleSource;
+  if (!rule || rule.kind === "QuorumAttested") return undefined;
+  if (rule.kind === "MarketOracle") return rule.market;
+  return event.attachedConditionals?.[0]?.underlyingMarket;
+}
+
+/** A `null` ticker skips the subject. */
 function ruleMismatch(
   q: ParsedQuestion,
-  rule: ResolvedRule,
+  rule: Omit<ResolvedRule, "ticker"> & { ticker: string | null },
 ): EventLabelRefusal | null {
   const mismatch = (
     part: "subject" | "comparison" | "number",
@@ -283,7 +310,9 @@ function ruleMismatch(
     question,
     rule: ruleValue,
   });
-  if (q.sub !== rule.ticker) return mismatch("subject", q.sub, rule.ticker);
+  if (rule.ticker !== null && q.sub !== rule.ticker) {
+    return mismatch("subject", q.sub, rule.ticker);
+  }
   const ruleSymbol = SYMBOLS[rule.comparison];
   if (!q.comparison) return mismatch("comparison", q.pred, ruleSymbol);
   if (q.comparison.comparison !== rule.comparison) {
@@ -465,9 +494,10 @@ function longestMatch(
  *  `or`/`and` other than a bare day or year. */
 function secondNumber(text: string): EventLabelRefusal | null {
   const joiner = JOINERS.exec(text);
-  const word = joiner ? joiner[1] : (text.split(" ")[0] ?? "");
-  if (ANY_COMPARISON.test(text)) return { kind: "Or", word };
+  const comparison = ANY_COMPARISON.exec(text);
+  if (comparison) return { kind: "Or", word: joiner?.[1] ?? comparison[0] };
   if (!joiner) return null;
+  const word = joiner[1];
   const after = text.slice(joiner.index + joiner[0].length);
   for (const m of after.matchAll(UNIT_NUMBERS)) {
     const bare = !m[2] && !m[4] && !m[5] && /^\d+$/.test(m[3]);
