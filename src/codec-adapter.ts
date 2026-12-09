@@ -74,6 +74,7 @@ import {
 } from "./insurance-funding.js";
 import type { AuthorizedAgentsView } from "./authorized-agents.js";
 import { bytesToHex } from "./crypto.js";
+import { getWasm } from "./wasm-loader.js";
 import { validateSetLiquidationConfig } from "./liquidation-config.js";
 import { validateSetMarginOffsetPolicy } from "./margin-offsets.js";
 import type { SetMarginOffsetPolicy } from "./types.js";
@@ -1402,16 +1403,12 @@ function locatorFromWasm(v: unknown): DepositLocator {
   };
 }
 
-/** The route's pending-deposits cursor: the hex of the transfer identity,
- *  `solana_tx_sig(64) || top_index(2 BE) || inner_index(2 BE)`, with
- *  `0xFFFF` for an absent inner index. */
+/** The route's pending-deposits cursor, encoded by the core. */
 export function depositCursorHex(
   solanaTxSig: Uint8Array,
   locator: DepositLocator,
 ): string {
-  if (solanaTxSig.length !== 64) {
-    throw new Error("deposit cursor: solanaTxSig must be 64 bytes");
-  }
+  // Validate before wasm-bindgen converts the numbers to u16.
   const u16 = (v: number) => Number.isInteger(v) && v >= 0 && v <= 0xffff;
   if (
     !u16(locator.topIndex) ||
@@ -1419,11 +1416,13 @@ export function depositCursorHex(
   ) {
     throw new Error("deposit cursor: locator indexes must be u16");
   }
-  const suffix = new Uint8Array(4);
-  const view = new DataView(suffix.buffer);
-  view.setUint16(0, locator.topIndex);
-  view.setUint16(2, locator.innerIndex ?? 0xffff);
-  return bytesToHex(solanaTxSig) + bytesToHex(suffix);
+  return bytesToHex(
+    getWasm().deposit_cursor_bytes(
+      solanaTxSig,
+      locator.topIndex,
+      locator.innerIndex ?? undefined,
+    ),
+  );
 }
 
 function pendingDepositFromWasm(d: WasmRecord): PendingDeposit {

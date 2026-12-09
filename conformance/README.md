@@ -273,3 +273,12 @@ block_height DESC, market DESC` order of Proof-labs/indexer
 `crates/server/src/positions.rs`. The TypeScript, Rust and Python runners are
 `src/client.history.test.ts`, `crates/proof-sdk-rs/tests/reads.rs` and
 `python/tests/test_history_rows.py`.
+
+`deposit-cursor.json` pins the `cursor` parameter of
+`GET /v2/bridge/pending-deposits`: the 64-byte Solana transaction signature,
+then `top_index` and `inner_index` as big-endian `u16`, with `0xffff` for an
+absent inner index. An inner index of `0xffff` is that sentinel, so a locator
+that carries it encodes as an absent index. Rust, TypeScript, and Python check
+every case against `cursor_hex`. Python also uses the absent-index case to
+check that the cursor from the first page is sent unchanged in the second
+request.
