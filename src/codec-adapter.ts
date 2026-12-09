@@ -74,6 +74,7 @@ import {
 } from "./insurance-funding.js";
 import type { AuthorizedAgentsView } from "./authorized-agents.js";
 import { bytesToHex } from "./crypto.js";
+import { getWasm } from "./wasm-loader.js";
 import { validateSetLiquidationConfig } from "./liquidation-config.js";
 import { validateSetMarginOffsetPolicy } from "./margin-offsets.js";
 import type { SetMarginOffsetPolicy } from "./types.js";
@@ -512,18 +513,23 @@ function validateListSize(orders: number): void {
 
 /** One limit or market order as its `PlaceOrders` wire entry. Every
  *  non-optional field is set: the entry has no serde defaults. */
-function orderEntryToWasm(entry: OrderEntry): Record<string, unknown> {
+function orderEntryToWasm(
+  order:
+    | { kind: "limit"; entry: LimitOrderEntry }
+    | { kind: "market"; entry: Omit<MarketOrderEntry, "kind"> },
+): Record<string, unknown> {
+  const { entry } = order;
   const kind =
-    entry.kind === "market"
-      ? { Market: { worst_price: entry.worstPrice ?? null } }
+    order.kind === "market"
+      ? { Market: { worst_price: order.entry.worstPrice ?? null } }
       : {
           Limit: {
-            price: entry.price,
+            price: order.entry.price,
             time_in_force: convertValue(
               "timeInForce",
-              entry.timeInForce ?? TimeInForce.Gtc,
+              order.entry.timeInForce ?? TimeInForce.Gtc,
             ),
-            post_only: entry.postOnly ?? false,
+            post_only: order.entry.postOnly ?? false,
           },
         };
   return {
@@ -540,6 +546,72 @@ function orderEntryToWasm(entry: OrderEntry): Record<string, unknown> {
   };
 }
 
+const sharedOrderFields = [
+  "market",
+  "side",
+  "quantity",
+  "clientOrderId",
+  "stopLoss",
+  "takeProfit",
+  "reduceOnly",
+];
+const marketOrderFields = [...sharedOrderFields, "worstPrice"];
+const limitOrderFields = [
+  ...sharedOrderFields,
+  "price",
+  "timeInForce",
+  "postOnly",
+];
+
+const triggerLimbFields = ["triggerPrice", "maxSlippageBps", "clientTriggerId"];
+
+function checkFields(
+  data: object,
+  fields: readonly string[],
+  path: string,
+): void {
+  for (const key of Reflect.ownKeys(data)) {
+    if (typeof key !== "string" || !fields.includes(key)) {
+      throw new TypeError(`Unsupported ${path} field: ${String(key)}`);
+    }
+  }
+}
+
+/** Limbs encode through the generic converter, so an unknown key would pass
+ *  through and a snake_case duplicate would override the validated value. */
+function checkOrderFields(
+  data: { stopLoss?: object | null; takeProfit?: object | null },
+  fields: readonly string[],
+  path: string,
+): void {
+  checkFields(data, fields, path);
+  if (data.stopLoss != null)
+    checkFields(data.stopLoss, triggerLimbFields, `${path}.stopLoss`);
+  if (data.takeProfit != null)
+    checkFields(data.takeProfit, triggerLimbFields, `${path}.takeProfit`);
+}
+
+/** Visit the actual batch entries, without invoking array methods or getters. */
+export function mapOrderEntries<T, U>(
+  orders: readonly T[],
+  convert: (entry: T, index: number) => U,
+): U[] {
+  if (!Array.isArray(orders)) {
+    throw new TypeError("Order inputs must use dense arrays");
+  }
+  const length = orders.length;
+  if (Reflect.ownKeys(orders).length !== length + 1) {
+    throw new TypeError("Order inputs must use dense arrays");
+  }
+  return Array.from({ length }, (_, index) => {
+    const descriptor = Object.getOwnPropertyDescriptor(orders, index);
+    if (!descriptor || !("value" in descriptor)) {
+      throw new TypeError(`Cannot copy order array entry: ${index}`);
+    }
+    return convert(descriptor.value as T, index);
+  });
+}
+
 /** The order actions as the list action they encode as: a single order or
  *  cancel is a list of one. Null for every other action. */
 function listFieldsToWasm(
@@ -547,17 +619,51 @@ function listFieldsToWasm(
 ): Record<string, unknown> | null {
   switch (action.type) {
     case "PlaceOrder":
+      checkOrderFields(
+        action.data,
+        [...limitOrderFields, "owner"],
+        action.type,
+      );
+      validateOrderTriggers(action.data);
+      return {
+        owner: action.data.owner,
+        orders: [orderEntryToWasm({ kind: "limit", entry: action.data })],
+      };
     case "MarketOrder":
+      checkOrderFields(
+        action.data,
+        [...marketOrderFields, "owner"],
+        action.type,
+      );
+      validateOrderTriggers(action.data);
+      return {
+        owner: action.data.owner,
+        orders: [orderEntryToWasm({ kind: "market", entry: action.data })],
+      };
     case "PlaceOrders": {
-      const orders: OrderEntry[] =
-        action.type === "PlaceOrders"
-          ? action.data.orders
-          : action.type === "MarketOrder"
-            ? [{ ...action.data, kind: "market" }]
-            : [action.data];
+      checkFields(action.data, ["owner", "orders"], action.type);
+      const { owner, orders } = action.data;
       validateListSize(orders.length);
-      orders.forEach(validateOrderTriggers);
-      return { owner: action.data.owner, orders: orders.map(orderEntryToWasm) };
+      return {
+        owner,
+        orders: mapOrderEntries(orders, (entry, index) => {
+          const path = `PlaceOrders.orders[${index}]`;
+          const { kind } = entry;
+          if (kind !== undefined && kind !== "limit" && kind !== "market") {
+            throw new TypeError(`Unsupported ${path} kind: ${String(kind)}`);
+          }
+          const market = kind === "market";
+          checkOrderFields(
+            entry,
+            [...(market ? marketOrderFields : limitOrderFields), "kind"],
+            path,
+          );
+          validateOrderTriggers(entry);
+          return kind === "market"
+            ? orderEntryToWasm({ kind, entry })
+            : orderEntryToWasm({ kind: "limit", entry });
+        }),
+      };
     }
     case "CancelOrder":
       return { owner: action.data.owner, order_ids: [action.data.orderId] };
@@ -574,6 +680,16 @@ function listFieldsToWasm(
       return {
         owner: action.data.owner,
         client_order_ids: action.data.clientOrderIds,
+      };
+    case "AmendOrders":
+      validateListSize(action.data.amends.length);
+      return {
+        owner: action.data.owner,
+        amends: action.data.amends.map((entry) => ({
+          order_id: entry.orderId,
+          new_price: entry.newPrice ?? null,
+          new_quantity: entry.newQuantity ?? null,
+        })),
       };
     default:
       return null;
@@ -1287,16 +1403,12 @@ function locatorFromWasm(v: unknown): DepositLocator {
   };
 }
 
-/** The route's pending-deposits cursor: the hex of the transfer identity,
- *  `solana_tx_sig(64) || top_index(2 BE) || inner_index(2 BE)`, with
- *  `0xFFFF` for an absent inner index. */
+/** The route's pending-deposits cursor, encoded by the core. */
 export function depositCursorHex(
   solanaTxSig: Uint8Array,
   locator: DepositLocator,
 ): string {
-  if (solanaTxSig.length !== 64) {
-    throw new Error("deposit cursor: solanaTxSig must be 64 bytes");
-  }
+  // Validate before wasm-bindgen converts the numbers to u16.
   const u16 = (v: number) => Number.isInteger(v) && v >= 0 && v <= 0xffff;
   if (
     !u16(locator.topIndex) ||
@@ -1304,11 +1416,13 @@ export function depositCursorHex(
   ) {
     throw new Error("deposit cursor: locator indexes must be u16");
   }
-  const suffix = new Uint8Array(4);
-  const view = new DataView(suffix.buffer);
-  view.setUint16(0, locator.topIndex);
-  view.setUint16(2, locator.innerIndex ?? 0xffff);
-  return bytesToHex(solanaTxSig) + bytesToHex(suffix);
+  return bytesToHex(
+    getWasm().deposit_cursor_bytes(
+      solanaTxSig,
+      locator.topIndex,
+      locator.innerIndex ?? undefined,
+    ),
+  );
 }
 
 function pendingDepositFromWasm(d: WasmRecord): PendingDeposit {

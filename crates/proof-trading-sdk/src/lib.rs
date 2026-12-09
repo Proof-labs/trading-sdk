@@ -64,6 +64,7 @@ pub use proof_wire::{
 
 pub mod account_state;
 pub mod binary;
+pub mod bridge_reads;
 pub mod bridge_votes;
 pub mod errors;
 pub mod finalized_account_reads;

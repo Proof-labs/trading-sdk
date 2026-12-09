@@ -565,7 +565,7 @@ def vote_withdrawal_paid_message(
     wire contract's ``VoteWithdrawalPaid::vote_message``. Every bridge
     message ends in the signed tail: ``deployment_id``, ``chain_id``,
     ``registry_epoch`` and ``signed_at_ms``, the Unix time in milliseconds
-    the operator signs at."""
+    the operator signs at. Do not use this helper for a hot-vault withdrawal."""
     return bridge_message_preimage(
         _payout_fields(
             "withdrawal_paid",
@@ -589,7 +589,10 @@ def vote_withdrawal_payout_dead_message(
     registry_epoch: int,
     signed_at_ms: int,
 ) -> bytes:
-    """The bytes an operator signs for a :class:`VoteWithdrawalPayoutDead`."""
+    """The bytes an operator signs for a :class:`VoteWithdrawalPayoutDead`.
+
+    Do not use this helper for a hot-vault withdrawal.
+    """
     return bridge_message_preimage(
         _payout_fields(
             "withdrawal_payout_dead",
@@ -613,7 +616,10 @@ def record_withdrawal_payout_message(
     registry_epoch: int,
     signed_at_ms: int,
 ) -> bytes:
-    """The bytes an operator signs for a :class:`RecordWithdrawalPayout`."""
+    """The bytes an operator signs for a :class:`RecordWithdrawalPayout`.
+
+    Do not use this helper for a hot-vault withdrawal or its queue admission.
+    """
     return bridge_message_preimage(
         _payout_fields(
             "payout_record",
@@ -768,9 +774,11 @@ class _PayoutMessage(Action):
 
 @dataclass
 class VoteWithdrawalPaid(_PayoutMessage):
-    """**Bridge operator only.** One operator's vote to settle one
-    withdrawal ``Paid`` (0x30). Each operator submits its own vote; the
-    engine settles at the roster's threshold."""
+    """**Bridge operator only.** A legacy direct-payout ``Paid`` vote (0x30)
+    bound to a Squads transaction index. The engine settles at the roster's
+    threshold. Do not submit this vote for a hot-vault withdrawal. It cannot
+    attest finalized bridge execution.
+    """
 
     ACTION_NAME = "VoteWithdrawalPaid"
     MESSAGE_KIND = "withdrawal_paid"
@@ -778,10 +786,12 @@ class VoteWithdrawalPaid(_PayoutMessage):
 
 @dataclass
 class RecordWithdrawalPayout(_PayoutMessage):
-    """**Bridge operator only.** One operator's signed record of the Squads
-    vault payout it proposed for a pending withdrawal (0x31). The first
+    """**Bridge operator only.** One operator's signed record of the legacy
+    direct payout it proposed in Squads for a pending withdrawal (0x31). The first
     record fills the withdrawal's payout slot; ``registry_epoch`` is the
-    epoch the proposal was made under. Any envelope signer may submit it."""
+    epoch the proposal was made under. Any envelope signer may submit it.
+    Do not submit this action for a hot-vault withdrawal or its queue admission.
+    """
 
     ACTION_NAME = "RecordWithdrawalPayout"
     MESSAGE_KIND = "payout_record"
@@ -789,8 +799,11 @@ class RecordWithdrawalPayout(_PayoutMessage):
 
 @dataclass
 class VoteWithdrawalPayoutDead(_PayoutMessage):
-    """**Bridge operator only.** One operator's vote that a recorded payout
-    was rejected on Squads (0x34); the roster threshold clears the slot."""
+    """**Bridge operator only.** One operator's vote that a recorded legacy
+    direct payout was rejected on Squads (0x34); the roster threshold clears
+    the slot. Do not submit this vote for a hot-vault withdrawal. It cannot
+    attest cancellation or exclusion.
+    """
 
     ACTION_NAME = "VoteWithdrawalPayoutDead"
     MESSAGE_KIND = "withdrawal_payout_dead"
@@ -1111,6 +1124,40 @@ class CancelClientOrders(Action):
     def fields(self) -> dict[str, Any]:
         _check_list_size(self.client_order_ids)
         return {"owner": self.owner, "client_order_ids": list(self.client_order_ids)}
+
+
+@dataclass
+class AmendEntry:
+    """One entry of an :class:`AmendOrders` batch. Either field may be omitted
+    to keep the resting order's current value."""
+
+    order_id: int
+    new_price: int | None = None
+    new_quantity: int | None = None
+
+    def as_wire(self) -> dict[str, Any]:
+        return {
+            "order_id": self.order_id,
+            "new_price": self.new_price,
+            "new_quantity": self.new_quantity,
+        }
+
+
+@dataclass
+class AmendOrders(Action):
+    """Amend 1 to 100 resting orders in place, each on its own;
+    ``orders_amended`` reports every entry."""
+
+    ACTION_NAME = "AmendOrders"
+    owner: bytes
+    amends: list[AmendEntry]
+
+    def fields(self) -> dict[str, Any]:
+        _check_list_size(self.amends)
+        return {
+            "owner": self.owner,
+            "amends": [entry.as_wire() for entry in self.amends],
+        }
 
 
 @dataclass
@@ -1584,6 +1631,8 @@ __all__ = [
     "PlaceOrders",
     "CancelOrders",
     "CancelClientOrders",
+    "AmendEntry",
+    "AmendOrders",
     "CancelAllOrders",
     "CancelReplaceOrder",
     "AmendOrder",

@@ -1,0 +1,26 @@
+{
+  "description": "The cursor parameter of GET /v2/bridge/pending-deposits. A binding encodes signature_hex, top_index and inner_index and must return cursor_hex: the 64-byte Solana transaction signature, then the two indexes as big-endian u16, with 0xffff for an absent inner index. An inner index of 0xffff is that sentinel, so it encodes as an absent index. The runners are src/wire-reads.test.ts, python/tests/test_bridge_reads.py and the reads module of the Rust core.",
+  "cases": [
+    {
+      "name": "inner_index",
+      "signature_hex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+      "top_index": 4660,
+      "inner_index": 22136,
+      "cursor_hex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f12345678"
+    },
+    {
+      "name": "no_inner_index",
+      "signature_hex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+      "top_index": 65535,
+      "inner_index": null,
+      "cursor_hex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4fffffffff"
+    },
+    {
+      "name": "reserved_inner_index",
+      "signature_hex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+      "top_index": 2,
+      "inner_index": 65535,
+      "cursor_hex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f0002ffff"
+    }
+  ]
+}

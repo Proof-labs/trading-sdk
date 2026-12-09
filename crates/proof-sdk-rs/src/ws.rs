@@ -20,9 +20,12 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use futures_util::{SinkExt, Stream, StreamExt};
 use proof_trading_sdk::gateway::TxHash;
 use proof_trading_sdk::query::AccountInfo;
+use proof_trading_sdk::query_v2::OracleReason;
 use proof_trading_sdk::reads;
-use proof_trading_sdk::types::{MarketId, Side};
+use proof_trading_sdk::types::{FundingRate, MarketId, Side};
 use proof_trading_sdk::Signer;
+use serde::de::value::Error as DeValueError;
+use serde::de::IntoDeserializer;
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
 use tokio::sync::{mpsc, Notify};
@@ -250,10 +253,110 @@ pub enum Subscription {
     Orderbook(MarketId),
     /// Public fills.
     Trades(MarketId),
+    /// Public per-market state stream (oracle price and funding): a
+    /// snapshot, then live oracle price and funding updates.
+    Market(MarketId),
     /// An account's snapshot, then its live engine events (orders, fills,
     /// positions, funding). Needs [`WsConfig::with_account_auth`] on gateways
     /// that require auth, the public devnet among them.
     AccountEvents(Address),
+}
+
+/// Why a market's oracle price is unavailable on a block. A reason newer than
+/// this SDK reads as [`Self::Other`] instead of failing the frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OracleUnavailableReason {
+    /// A reason the engine's wire names.
+    Known(OracleReason),
+    /// A reason this version does not name, as the engine wrote it.
+    Other(String),
+}
+
+impl From<&str> for OracleUnavailableReason {
+    fn from(s: &str) -> Self {
+        let parsed: std::result::Result<OracleReason, DeValueError> =
+            OracleReason::deserialize(s.into_deserializer());
+        match parsed {
+            Ok(OracleReason::Unknown) | Err(_) => Self::Other(s.to_owned()),
+            Ok(known) => Self::Known(known),
+        }
+    }
+}
+
+impl std::fmt::Display for OracleUnavailableReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Known(r) => match serde_json::to_value(r) {
+                Ok(serde_json::Value::String(s)) => f.write_str(&s),
+                _ => write!(f, "{r:?}"),
+            },
+            Self::Other(s) => f.write_str(s),
+        }
+    }
+}
+
+/// Oracle price state reported on the `market` channel (in snapshots and live
+/// `oraclePrice` frames).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OraclePrice {
+    /// The engine trades on `price` this block.
+    Ok {
+        /// Oracle price in micro-USDC (`1_000_000` = $1).
+        price: u64,
+        /// Source publish timestamp in milliseconds, when reported.
+        publish_time_ms: Option<u64>,
+    },
+    /// No usable oracle price this block; price-dependent actions are refused.
+    Unavailable {
+        /// Engine reason (for example `ExpiredSource`, `SessionClosed`),
+        /// when reported.
+        reason: Option<OracleUnavailableReason>,
+    },
+}
+
+/// Current funding state carried inside a [`MarketSnapshot`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarketFundingSnapshot {
+    pub funding_rate_bps: Option<i64>,
+    pub funding_rate: Option<FundingRate>,
+    pub cumulative_funding: Option<i64>,
+}
+
+/// Initial per-market state at subscribe time on the `market` channel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarketSnapshot {
+    pub market: MarketId,
+    /// Block height the snapshot reflects. Live events at or below this height
+    /// are dropped by [`WsClient`].
+    pub height: u64,
+    /// `None` for markets with no oracle price of their own (conditional or
+    /// binary markets, priced off their underlying perp).
+    pub oracle_price: Option<OraclePrice>,
+    /// `None` before the market's first funding record.
+    pub funding: Option<MarketFundingSnapshot>,
+}
+
+/// A live oracle price update (`type: "oraclePrice"`) on the `market` channel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OraclePriceUpdate {
+    pub market: MarketId,
+    pub height: u64,
+    pub block_time_ms: Option<u64>,
+    pub oracle_price: OraclePrice,
+}
+
+/// A live funding update (`type: "funding"`) on the `market` channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarketFunding {
+    pub market: MarketId,
+    pub height: u64,
+    pub block_time_ms: Option<u64>,
+    pub funding_rate_bps: i64,
+    pub funding_rate: Option<FundingRate>,
+    pub cumulative_funding: i64,
+    pub timestamp_ms: Option<u64>,
 }
 
 /// A public fill on the `trades` channel.
@@ -298,16 +401,44 @@ impl std::fmt::Debug for WsAccount {
 #[non_exhaustive]
 pub enum WsMessage {
     /// A market's full book. Replace local state with it.
-    OrderbookSnapshot { market: MarketId, book: Orderbook },
+    OrderbookSnapshot {
+        market: MarketId,
+        /// Block height the book reflects, when the gateway reports it.
+        height: Option<u64>,
+        /// Monotonic per-market sequence number, when the gateway reports it.
+        seq: Option<u64>,
+        book: Orderbook,
+    },
     /// One level changed; [`Orderbook::apply`] it. A `quantity` of 0 removes
     /// the level.
     OrderbookUpdate {
         market: MarketId,
+        /// Block height the update belongs to, when the gateway reports it.
+        height: Option<u64>,
+        /// Monotonic per-market sequence number, when the gateway reports it.
+        seq: Option<u64>,
+        /// True on the final delta of a block's diff batch.
+        last: bool,
         side: Side,
         level: Level,
     },
+    /// A missing or non-contiguous sequence invalidated this market's book. Stop using it until
+    /// the next [`WsMessage::OrderbookSnapshot`] for the market.
+    OrderbookGap {
+        market: MarketId,
+        expected_seq: u64,
+        received_seq: Option<u64>,
+    },
     /// A public fill.
     Trade(WsTrade),
+    /// A market's oracle price and funding state at subscribe time. Market
+    /// events at or below its `height` are already in it, and the client drops
+    /// any that follow it.
+    MarketSnapshot(MarketSnapshot),
+    /// A live oracle price update (`type: "oraclePrice"`).
+    OraclePrice(OraclePriceUpdate),
+    /// A live funding update (`type: "funding"`).
+    MarketFunding(MarketFunding),
     /// An account's state at subscribe time. Account events at or below its
     /// `height` are already in it, and the client drops any that follow it.
     AccountSnapshot {
@@ -318,8 +449,10 @@ pub enum WsMessage {
     },
     /// A live account event.
     AccountEvent(AccountEvent),
-    /// The gateway refused a subscription (named when known), and the client
-    /// no longer holds it: [`WsClient::subscribe`] again to retry. A `code`
+    /// The gateway refused a subscription (named when known). Use
+    /// [`WsClient::subscribe`] again to retry. If the refusal was for a
+    /// gap recovery, the book remains invalid and the client reconnects
+    /// when the recovery deadline passes. A `code`
     /// of 401 on [`Subscription::AccountEvents`] means it needs auth; 429 is
     /// the gateway's rate limit or subscription cap.
     Refused {
@@ -586,6 +719,13 @@ impl Task {
         // Each account's latest snapshot height: events at or below it are
         // already in the snapshot.
         let mut snapshot_heights: HashMap<Address, u64> = HashMap::new();
+        // Each market's latest market snapshot height: oracle/funding events at
+        // or below it are already in the snapshot.
+        let mut market_snapshot_heights: HashMap<MarketId, u64> = HashMap::new();
+        // Last delivered orderbook `seq` per market, and markets currently
+        // awaiting a fresh snapshot after a sequence gap.
+        let mut book_seq: HashMap<MarketId, Option<u64>> = HashMap::new();
+        let mut resyncing_books: HashMap<MarketId, BookRecovery> = HashMap::new();
         // Held subscriptions still to re-send, paced to the gateway's budget.
         let mut resend: VecDeque<Subscription> = self.subscriptions.iter().copied().collect();
         let mut allowance = RESUBSCRIBE_BURST;
@@ -601,6 +741,14 @@ impl Task {
             .subscribe_timeout
             .unwrap_or(self.config.pong_timeout);
         loop {
+            let recovery = resyncing_books
+                .iter()
+                .min_by_key(|(_, recovery)| recovery.deadline)
+                .map(|(&market, recovery)| (market, recovery.deadline));
+            if let Some((market, _)) = recovery.filter(|&(_, deadline)| Instant::now() >= deadline)
+            {
+                return End::Dropped(format!("orderbook snapshot timeout for market {market}"));
+            }
             while allowance > 0 {
                 let Some(s) = resend.pop_front() else { break };
                 allowance -= 1;
@@ -628,6 +776,19 @@ impl Task {
                     }
                     Some(Command::Unsubscribe(s)) => {
                         resend.retain(|&r| r != s);
+                        match s {
+                            Subscription::Orderbook(market) => {
+                                book_seq.remove(&market);
+                                resyncing_books.remove(&market);
+                            }
+                            Subscription::Market(market) => {
+                                market_snapshot_heights.remove(&market);
+                            }
+                            Subscription::AccountEvents(owner) => {
+                                snapshot_heights.remove(&owner);
+                            }
+                            Subscription::Trades(_) => {}
+                        }
                         if self.subscriptions.remove(&s) {
                             if let Err(e) = self.request(ws, s, false, &mut requests).await {
                                 return e;
@@ -649,8 +810,24 @@ impl Task {
                                     if request.is_some() {
                                         last_answer = Some(Instant::now());
                                     }
-                                    if let Some(Request { subscription, subscribe: true, .. }) = request {
+                                    if let Some(Request { subscription, subscribe: true, .. }) = request.filter(|r| {
+                                        // A refused repeat subscribe can leave the old feed running.
+                                        !matches!(r.subscription,
+                                            Subscription::Orderbook(market) if resyncing_books.contains_key(&market))
+                                    }) {
                                         self.subscriptions.remove(&subscription);
+                                        match subscription {
+                                            Subscription::Orderbook(market) => {
+                                                book_seq.remove(&market);
+                                            }
+                                            Subscription::Market(market) => {
+                                                market_snapshot_heights.remove(&market);
+                                            }
+                                            Subscription::AccountEvents(owner) => {
+                                                snapshot_heights.remove(&owner);
+                                            }
+                                            Subscription::Trades(_) => {}
+                                        }
                                     }
                                     WsMessage::Refused {
                                         subscription: request.map(|r| r.subscription),
@@ -666,6 +843,15 @@ impl Task {
                                 }
                                 Parsed::Pong | Parsed::Ignore => continue,
                             };
+                            if let WsMessage::OrderbookSnapshot { market, seq, .. } = &message {
+                                if !self.subscriptions.contains(&Subscription::Orderbook(*market))
+                                    || resyncing_books.get(market).is_some_and(|recovery| {
+                                        !seq.is_some_and(|seq| seq >= recovery.min_seq)
+                                    })
+                                {
+                                    continue;
+                                }
+                            }
                             // Data for a subscription answers its subscribe as well as an ack.
                             if let Some(s) = answered(&message) {
                                 let before = requests.len();
@@ -682,6 +868,60 @@ impl Task {
                                     if snapshot_heights.get(&e.owner).is_some_and(|&h| e.height <= h) =>
                                 {
                                     continue;
+                                }
+                                WsMessage::MarketSnapshot(s) => {
+                                    market_snapshot_heights.insert(s.market, s.height);
+                                }
+                                WsMessage::OraclePrice(e)
+                                    if market_snapshot_heights
+                                        .get(&e.market)
+                                        .is_some_and(|&h| e.height <= h) =>
+                                {
+                                    continue;
+                                }
+                                WsMessage::MarketFunding(e)
+                                    if market_snapshot_heights
+                                        .get(&e.market)
+                                        .is_some_and(|&h| e.height <= h) =>
+                                {
+                                    continue;
+                                }
+                                WsMessage::OrderbookSnapshot { market, seq, .. } => {
+                                    resyncing_books.remove(market);
+                                    book_seq.insert(*market, *seq);
+                                }
+                                WsMessage::OrderbookUpdate { market, seq, .. } => {
+                                    let market = *market;
+                                    let Some(&previous) = book_seq.get(&market) else {
+                                        continue;
+                                    };
+                                    if resyncing_books.contains_key(&market) {
+                                        continue;
+                                    }
+                                    if let Some(prev) = previous {
+                                        if seq.is_some_and(|got| got <= prev) {
+                                            continue;
+                                        }
+                                        let expected = prev.saturating_add(1);
+                                        if *seq != Some(expected) {
+                                            let sub = Subscription::Orderbook(market);
+                                            resyncing_books.insert(market, BookRecovery {
+                                                deadline: Instant::now() + subscribe_timeout,
+                                                min_seq: seq.unwrap_or(expected),
+                                            });
+                                            if !self.deliver(WsMessage::OrderbookGap {
+                                                market, expected_seq: expected, received_seq: *seq,
+                                            }).await {
+                                                return End::Closed;
+                                            }
+                                            resend.retain(|&r| r != sub);
+                                            if let Err(e) = self.request(ws, sub, true, &mut requests).await {
+                                                return e;
+                                            }
+                                            continue;
+                                        }
+                                    }
+                                    book_seq.insert(market, *seq);
                                 }
                                 _ => {}
                             }
@@ -716,6 +956,8 @@ impl Task {
                 () = sleep_until(unanswered.unwrap_or(next_ping)), if unanswered.is_some() => {
                     return End::Dropped("subscribe unanswered".into());
                 },
+                // An ack confirms the request, not delivery of a usable book.
+                () = sleep_until(recovery.map_or(next_ping, |(_, deadline)| deadline)), if recovery.is_some() => {}
             }
         }
     }
@@ -732,6 +974,7 @@ impl Task {
         let mut params = match subscription {
             Subscription::Orderbook(market) => json!({ "channel": "orderbook", "market": market }),
             Subscription::Trades(market) => json!({ "channel": "trades", "market": market }),
+            Subscription::Market(market) => json!({ "channel": "market", "market": market }),
             Subscription::AccountEvents(owner) => {
                 json!({ "channel": "accountEvents", "owner": owner.to_string() })
             }
@@ -790,13 +1033,19 @@ struct Request {
     sent: Instant,
 }
 
+struct BookRecovery {
+    deadline: Instant,
+    min_seq: u64,
+}
+
 /// The subscription a data frame belongs to.
 fn answered(message: &WsMessage) -> Option<Subscription> {
     match message {
-        WsMessage::OrderbookSnapshot { market, .. } | WsMessage::OrderbookUpdate { market, .. } => {
-            Some(Subscription::Orderbook(*market))
-        }
+        WsMessage::OrderbookSnapshot { market, .. } => Some(Subscription::Orderbook(*market)),
         WsMessage::Trade(t) => Some(Subscription::Trades(t.market)),
+        WsMessage::MarketSnapshot(s) => Some(Subscription::Market(s.market)),
+        WsMessage::OraclePrice(e) => Some(Subscription::Market(e.market)),
+        WsMessage::MarketFunding(e) => Some(Subscription::Market(e.market)),
         WsMessage::AccountSnapshot { owner, .. } => Some(Subscription::AccountEvents(*owner)),
         WsMessage::AccountEvent(e) => Some(Subscription::AccountEvents(e.owner)),
         _ => None,
@@ -874,6 +1123,29 @@ struct Raw<'a> {
     event_type: Option<Cow<'a, str>>,
     #[serde(default, deserialize_with = "opt_u64")]
     height: Option<u64>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    seq: Option<u64>,
+    #[serde(default)]
+    last: Option<bool>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    block_time_ms: Option<u64>,
+    #[serde(borrow)]
+    oracle_price: Option<RawOraclePrice<'a>>,
+    funding: Option<RawMarketFunding>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    publish_time_ms: Option<u64>,
+    #[serde(borrow)]
+    status: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    reason: Option<Cow<'a, str>>,
+    #[serde(default, deserialize_with = "opt_i64")]
+    funding_rate_bps: Option<i64>,
+    #[serde(default, deserialize_with = "opt_i64")]
+    funding_rate: Option<i64>,
+    #[serde(default, deserialize_with = "opt_i64")]
+    cumulative_funding: Option<i64>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    timestamp_ms: Option<u64>,
     tx_hash: Option<String>,
     #[serde(default, deserialize_with = "opt_u64")]
     tx_index: Option<u64>,
@@ -906,6 +1178,32 @@ struct RawAccount {
     data: String,
 }
 
+/// Nested `oraclePrice` object inside a `market` snapshot.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawOraclePrice<'a> {
+    #[serde(borrow)]
+    status: Option<Cow<'a, str>>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    price: Option<u64>,
+    #[serde(default, deserialize_with = "opt_u64")]
+    publish_time_ms: Option<u64>,
+    #[serde(borrow)]
+    reason: Option<Cow<'a, str>>,
+}
+
+/// Nested `funding` object inside a `market` snapshot.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawMarketFunding {
+    #[serde(default, deserialize_with = "opt_i64")]
+    funding_rate_bps: Option<i64>,
+    #[serde(default, deserialize_with = "opt_i64")]
+    funding_rate: Option<i64>,
+    #[serde(default, deserialize_with = "opt_i64")]
+    cumulative_funding: Option<i64>,
+}
+
 fn opt_u64<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<u64>, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -919,6 +1217,44 @@ fn opt_u64<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<u64>, 
         Some(N::U(n)) => Ok(Some(n)),
         Some(N::S(s)) if s.is_empty() => Ok(None),
         Some(N::S(s)) => s.parse().map(Some).map_err(serde::de::Error::custom),
+    }
+}
+
+fn opt_i64<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<i64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum N<'a> {
+        I(i64),
+        #[serde(borrow)]
+        S(Cow<'a, str>),
+    }
+    match Option::<N>::deserialize(d)? {
+        None => Ok(None),
+        Some(N::I(n)) => Ok(Some(n)),
+        Some(N::S(s)) if s.is_empty() => Ok(None),
+        Some(N::S(s)) => s.parse().map(Some).map_err(serde::de::Error::custom),
+    }
+}
+
+fn parse_oracle_price(
+    status: Option<&str>,
+    price: Option<u64>,
+    publish_time_ms: Option<u64>,
+    reason: Option<Cow<'_, str>>,
+) -> std::result::Result<OraclePrice, &'static str> {
+    match status {
+        Some("ok") => match price {
+            Some(price) => Ok(OraclePrice::Ok {
+                price,
+                publish_time_ms,
+            }),
+            None => Err("oraclePrice with status ok missing price"),
+        },
+        Some("unavailable") => Ok(OraclePrice::Unavailable {
+            reason: reason.as_deref().map(OracleUnavailableReason::from),
+        }),
+        Some(_) => Err("oraclePrice has unknown status"),
+        None => Err("oraclePrice missing status"),
     }
 }
 
@@ -954,6 +1290,7 @@ fn parse(text: &str) -> Parsed {
         _ => match raw.channel.as_deref() {
             Some("orderbook") => orderbook(raw),
             Some("trades") => trade(&raw),
+            Some("market") => market_event(raw),
             Some("accountEvents") => account(raw),
             _ => Parsed::Ignore,
         },
@@ -971,10 +1308,15 @@ fn orderbook(raw: Raw<'_>) -> Parsed {
     let this = Some(Subscription::Orderbook(market));
     match raw.kind.as_deref() {
         Some("snapshot") => {
+            if raw.seq.is_some() && (raw.bids.is_none() || raw.asks.is_none()) {
+                return malformed(this, "sequenced orderbook snapshot missing bids or asks");
+            }
             let levels =
                 |v: Option<Vec<RawLevel>>| v.unwrap_or_default().into_iter().map(|l| l.0).collect();
             Parsed::message(WsMessage::OrderbookSnapshot {
                 market,
+                height: raw.height,
+                seq: raw.seq,
                 book: Orderbook {
                     bids: levels(raw.bids),
                     asks: levels(raw.asks),
@@ -990,6 +1332,9 @@ fn orderbook(raw: Raw<'_>) -> Parsed {
             (Some(side), Some(price), Some(quantity), Some(order_count)) => {
                 Parsed::message(WsMessage::OrderbookUpdate {
                     market,
+                    height: raw.height,
+                    seq: raw.seq,
+                    last: raw.last.unwrap_or(false),
                     side,
                     level: Level {
                         price,
@@ -1028,6 +1373,74 @@ fn trade(raw: &Raw<'_>) -> Parsed {
             market(raw).map(Subscription::Trades),
             "trade missing market/fillId/makerSide/price/quantity",
         ),
+    }
+}
+
+fn market_event(raw: Raw<'_>) -> Parsed {
+    let Some(market) = market(&raw) else {
+        return malformed(None, "market frame without a market");
+    };
+    let this = Some(Subscription::Market(market));
+    let Some(height) = raw.height else {
+        return malformed(this, "market frame without a height");
+    };
+    match raw.kind.as_deref() {
+        Some("snapshot") => {
+            let oracle_price = match raw.oracle_price {
+                None => None,
+                Some(op) => match parse_oracle_price(
+                    op.status.as_deref(),
+                    op.price,
+                    op.publish_time_ms,
+                    op.reason,
+                ) {
+                    Ok(v) => Some(v),
+                    Err(e) => return malformed(this, format!("market snapshot {e}")),
+                },
+            };
+            let funding = raw.funding.map(|f| MarketFundingSnapshot {
+                funding_rate_bps: f.funding_rate_bps,
+                funding_rate: f.funding_rate.map(FundingRate),
+                cumulative_funding: f.cumulative_funding,
+            });
+            Parsed::message(WsMessage::MarketSnapshot(MarketSnapshot {
+                market,
+                height,
+                oracle_price,
+                funding,
+            }))
+        }
+        Some("oraclePrice") => {
+            match parse_oracle_price(
+                raw.status.as_deref(),
+                raw.price,
+                raw.publish_time_ms,
+                raw.reason,
+            ) {
+                Ok(oracle_price) => Parsed::message(WsMessage::OraclePrice(OraclePriceUpdate {
+                    market,
+                    height,
+                    block_time_ms: raw.block_time_ms,
+                    oracle_price,
+                })),
+                Err(e) => malformed(this, e),
+            }
+        }
+        Some("funding") => match (raw.funding_rate_bps, raw.cumulative_funding) {
+            (Some(funding_rate_bps), Some(cumulative_funding)) => {
+                Parsed::message(WsMessage::MarketFunding(MarketFunding {
+                    market,
+                    height,
+                    block_time_ms: raw.block_time_ms,
+                    funding_rate_bps,
+                    funding_rate: raw.funding_rate.map(FundingRate),
+                    cumulative_funding,
+                    timestamp_ms: raw.timestamp_ms,
+                }))
+            }
+            _ => malformed(this, "funding missing fundingRateBps or cumulativeFunding"),
+        },
+        _ => Parsed::Ignore,
     }
 }
 
@@ -1105,10 +1518,18 @@ mod tests {
         let m = message(
             r#"{"asks":[[74737000000,274,1],[74817000000,202,1]],"bids":[[74595000000,1137,1]],"channel":"orderbook","market":1,"snapshot":"initial","type":"snapshot"}"#,
         );
-        let WsMessage::OrderbookSnapshot { market, book } = m else {
+        let WsMessage::OrderbookSnapshot {
+            market,
+            height,
+            seq,
+            book,
+        } = m
+        else {
             panic!("{m:?}")
         };
         assert_eq!(market, 1);
+        assert_eq!(height, None);
+        assert_eq!(seq, None);
         assert_eq!(book.best_bid().unwrap().price, 74_595_000_000);
         assert_eq!(book.asks.len(), 2);
     }
@@ -1300,5 +1721,193 @@ mod tests {
         assert_eq!(c.url, "wss://api.dev.proof.trade/ws");
         let c = WsConfig::for_gateway(&ClientConfig::new("http://127.0.0.1:9080/"));
         assert_eq!(c.url, "ws://127.0.0.1:9080/ws");
+    }
+
+    #[test]
+    fn orderbook_height_seq_and_last_parse() {
+        let snap = message(
+            r#"{"channel":"orderbook","type":"snapshot","market":1,"height":500,"seq":12,"bids":[[100,5,1]],"asks":[[101,3,2]],"snapshot":"initial"}"#,
+        );
+        let WsMessage::OrderbookSnapshot {
+            market,
+            height,
+            seq,
+            book,
+        } = snap
+        else {
+            panic!("{snap:?}")
+        };
+        assert_eq!((market, height, seq), (1, Some(500), Some(12)));
+        assert_eq!(book.best_bid().unwrap().price, 100);
+
+        let upd = message(
+            r#"{"channel":"orderbook","type":"update","market":1,"height":501,"seq":13,"side":"bid","price":100,"totalQuantity":7,"orderCount":2,"last":true}"#,
+        );
+        let WsMessage::OrderbookUpdate {
+            market,
+            height,
+            seq,
+            last,
+            side,
+            level,
+        } = upd
+        else {
+            panic!("{upd:?}")
+        };
+        assert_eq!((market, height, seq, last), (1, Some(501), Some(13), true));
+        assert_eq!((side, level.quantity), (Side::Buy, 7));
+
+        let mid = message(
+            r#"{"channel":"orderbook","type":"update","market":1,"height":502,"seq":14,"side":"ask","price":101,"totalQuantity":1,"orderCount":1}"#,
+        );
+        assert!(matches!(
+            mid,
+            WsMessage::OrderbookUpdate {
+                height: Some(502),
+                seq: Some(14),
+                last: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn market_frames_parse_snapshot_and_live_events() {
+        let snap = message(
+            r#"{"channel":"market","type":"snapshot","snapshot":"initial","market":1,"height":123,"oraclePrice":{"status":"ok","price":98500000000,"publishTimeMs":1767225600050,"reason":null},"funding":{"fundingRateBps":-3,"fundingRate":-31250,"cumulativeFunding":-1234567}}"#,
+        );
+        let WsMessage::MarketSnapshot(s) = snap else {
+            panic!("{snap:?}")
+        };
+        assert_eq!(
+            s,
+            MarketSnapshot {
+                market: 1,
+                height: 123,
+                oracle_price: Some(OraclePrice::Ok {
+                    price: 98_500_000_000,
+                    publish_time_ms: Some(1_767_225_600_050),
+                }),
+                funding: Some(MarketFundingSnapshot {
+                    funding_rate_bps: Some(-3),
+                    funding_rate: Some(FundingRate(-31_250)),
+                    cumulative_funding: Some(-1_234_567),
+                }),
+            }
+        );
+
+        let unavail = message(
+            r#"{"channel":"market","type":"snapshot","snapshot":"initial","market":2,"height":50,"oraclePrice":{"status":"unavailable","price":null,"publishTimeMs":null,"reason":"expired_source"},"funding":null}"#,
+        );
+        let WsMessage::MarketSnapshot(u) = unavail else {
+            panic!("{unavail:?}")
+        };
+        assert_eq!(
+            u,
+            MarketSnapshot {
+                market: 2,
+                height: 50,
+                oracle_price: Some(OraclePrice::Unavailable {
+                    reason: Some(OracleUnavailableReason::Known(OracleReason::ExpiredSource)),
+                }),
+                funding: None,
+            }
+        );
+
+        // Conditional or binary market: no oracle price of its own.
+        let conditional = message(
+            r#"{"channel":"market","type":"snapshot","snapshot":"initial","market":8,"height":502,"oraclePrice":null,"funding":{"fundingRateBps":-3,"fundingRate":null,"cumulativeFunding":-100}}"#,
+        );
+        let WsMessage::MarketSnapshot(cond) = conditional else {
+            panic!("{conditional:?}")
+        };
+        assert_eq!(cond.market, 8);
+        assert_eq!(cond.height, 502);
+        assert_eq!(cond.oracle_price, None);
+        assert_eq!(
+            cond.funding,
+            Some(MarketFundingSnapshot {
+                funding_rate_bps: Some(-3),
+                funding_rate: None,
+                cumulative_funding: Some(-100),
+            })
+        );
+
+        let ok_price = message(
+            r#"{"channel":"market","type":"oraclePrice","market":1,"height":124,"blockTimeMs":1767225600500,"status":"ok","price":98600000000,"publishTimeMs":1767225600450,"reason":null,"payload":{"valid_sources":"3"}}"#,
+        );
+        let WsMessage::OraclePrice(c) = ok_price else {
+            panic!("{ok_price:?}")
+        };
+        assert_eq!(
+            c,
+            OraclePriceUpdate {
+                market: 1,
+                height: 124,
+                block_time_ms: Some(1_767_225_600_500),
+                oracle_price: OraclePrice::Ok {
+                    price: 98_600_000_000,
+                    publish_time_ms: Some(1_767_225_600_450),
+                },
+            }
+        );
+
+        let unavail_price = message(
+            r#"{"channel":"market","type":"oraclePrice","market":2,"height":124,"blockTimeMs":1767225600500,"status":"unavailable","price":null,"publishTimeMs":null,"reason":"stale_price","payload":{"status":"stale"}}"#,
+        );
+        let WsMessage::OraclePrice(uc) = unavail_price else {
+            panic!("{unavail_price:?}")
+        };
+        assert_eq!(
+            uc,
+            OraclePriceUpdate {
+                market: 2,
+                height: 124,
+                block_time_ms: Some(1_767_225_600_500),
+                oracle_price: OraclePrice::Unavailable {
+                    reason: Some(OracleUnavailableReason::Other("stale_price".into())),
+                },
+            }
+        );
+
+        let funding = message(
+            r#"{"channel":"market","type":"funding","market":1,"height":125,"blockTimeMs":1767225601000,"fundingRateBps":-3,"fundingRate":-31250,"cumulativeFunding":-1234567,"timestampMs":1767225600900,"payload":{}}"#,
+        );
+        let WsMessage::MarketFunding(f) = funding else {
+            panic!("{funding:?}")
+        };
+        assert_eq!(
+            f,
+            MarketFunding {
+                market: 1,
+                height: 125,
+                block_time_ms: Some(1_767_225_601_000),
+                funding_rate_bps: -3,
+                funding_rate: Some(FundingRate(-31_250)),
+                cumulative_funding: -1_234_567,
+                timestamp_ms: Some(1_767_225_600_900),
+            }
+        );
+
+        for bad in [
+            r#"{"channel":"market","type":"snapshot","market":1,"oraclePrice":{"status":"ok","price":100}}"#,
+            r#"{"channel":"market","type":"snapshot","market":1,"height":1,"oraclePrice":{"status":"ok","price":null}}"#,
+            r#"{"channel":"market","type":"snapshot","market":1,"height":1,"oraclePrice":{"status":"bogus"}}"#,
+            r#"{"channel":"market","type":"oraclePrice","market":1,"height":1,"status":"ok"}"#,
+            r#"{"channel":"market","type":"oraclePrice","market":1,"height":1,"price":100}"#,
+            r#"{"channel":"market","type":"oraclePrice","market":1,"height":1,"status":"unknown"}"#,
+            r#"{"channel":"market","type":"funding","market":1,"height":1,"fundingRateBps":1}"#,
+        ] {
+            assert!(
+                matches!(
+                    message(bad),
+                    WsMessage::Malformed {
+                        subscription: Some(Subscription::Market(1)),
+                        ..
+                    }
+                ),
+                "must report malformed: {bad}"
+            );
+        }
     }
 }

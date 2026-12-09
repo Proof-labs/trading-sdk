@@ -65,6 +65,8 @@ export const ActionType = {
   CancelClientOrders: 0x37,
   /** One cancel by client order ID: a `CancelClientOrders` of one. */
   CancelClientOrder: 0x37,
+  /** Amend 1 to {@link MAX_ORDERS_PER_BATCH} resting orders in place. */
+  AmendOrders: 0x38,
   /** Oracle-policy source observation relayed by the feeder. */
   SubmitOracleObservation: 0x2d,
   /** Credit USDC to an account directly (custody key; refused on a chain
@@ -235,6 +237,26 @@ export interface CancelClientOrders {
   owner: Address;
   /** Client-assigned order IDs to cancel, in order. */
   clientOrderIds: bigint[];
+}
+
+/** One entry of an {@link AmendOrders} batch. Either field may be omitted to
+ *  keep the resting order's current value. */
+export interface AmendEntry {
+  /** Engine-assigned order ID to amend. */
+  orderId: bigint;
+  /** New limit price in microUSDC; omit/null to keep the current price. */
+  newPrice?: bigint | null;
+  /** New total quantity (including filled); omit/null to keep the current quantity. */
+  newQuantity?: bigint | null;
+}
+
+/** Amend 1 to {@link MAX_ORDERS_PER_BATCH} resting orders in place (action
+ *  `0x38`); each amend stands or is refused on its own. */
+export interface AmendOrders {
+  /** Account address of the orders' owner (20 bytes). */
+  owner: Address;
+  /** The amends, run in this order. */
+  amends: AmendEntry[];
 }
 
 /** Cancel all resting orders for an account, optionally scoped to one market. */
@@ -817,14 +839,14 @@ export interface SubAccountTransfer {
   amount: bigint;
 }
 
-/** One bridge operator's record of the Squads vault payout it proposed for
- *  a pending withdrawal (0x31). Withdrawals pay from a Squads v4 vault the
- *  operators jointly control: one operator proposes the vault transaction
- *  and records it here; the others verify it against the engine's
- *  withdrawal record, approve and execute, then vote `Paid`. The first
- *  record fills the withdrawal's payout slot, and a threshold of dead votes
- *  clears it. Signed by the operator's registry key, so any envelope signer
- *  may submit it; build it with `signRecordWithdrawalPayout`. */
+/** One bridge operator's record of a proposed legacy direct payout (0x31).
+ *  Do not submit this action for a hot-vault withdrawal or its queue admission.
+ *  On the legacy route, one bridge operator proposes and records the Squads
+ *  transfer. The other bridge operators verify it against the engine's
+ *  withdrawal record, approve and execute it, then vote `Paid`. The first
+ *  record fills the payout slot, and a threshold of dead votes clears it.
+ *  The operator's registry key signs the record, so any envelope signer may
+ *  submit it. Build it with `signRecordWithdrawalPayout`. */
 export interface RecordWithdrawalPayout {
   withdrawalId: bigint;
   /** The Squads vault the payout pays from (32 bytes); must equal the
@@ -864,7 +886,9 @@ export interface VotePauseBridge {
 }
 
 /**
- * One registry member's vote to settle one withdrawal as `Paid` (0x30).
+ * One registry member's vote to settle a legacy direct withdrawal as `Paid`
+ * (0x30). Do not submit this vote for a hot-vault withdrawal. The Squads
+ * transaction index cannot attest finalized bridge execution.
  * Individually submittable — no combined proof: the engine aggregates
  * distinct member signatures and settles at the roster's threshold.
  * `signature` is a 64-byte ed25519 signature over the canonical vote
@@ -898,8 +922,9 @@ export interface VoteWithdrawalPaid {
   signature: Uint8Array;
 }
 
-/** One registry member's vote that a recorded payout was rejected on Squads
- *  (0x34); the roster threshold clears the payout slot. */
+/** One registry member's vote that a recorded legacy direct payout was rejected
+ *  on Squads (0x34). The roster threshold clears the payout slot.
+ *  Do not submit this vote for a hot-vault withdrawal. */
 export interface VoteWithdrawalPayoutDead {
   withdrawalId: bigint;
   vault: Uint8Array;
@@ -1217,6 +1242,7 @@ export type TraderAction =
   | { type: "PlaceOrders"; data: PlaceOrders }
   | { type: "CancelOrders"; data: CancelOrders }
   | { type: "CancelClientOrders"; data: CancelClientOrders }
+  | { type: "AmendOrders"; data: AmendOrders }
   | { type: "CancelAllOrders"; data: CancelAllOrders }
   | { type: "CancelReplaceOrder"; data: CancelReplaceOrder }
   | { type: "AmendOrder"; data: AmendOrder }

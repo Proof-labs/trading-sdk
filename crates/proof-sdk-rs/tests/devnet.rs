@@ -119,11 +119,14 @@ async fn a_read_only_client_sees_devnet() {
                 assert_eq!(owner, client.address());
                 account = true;
             }
-            WsMessage::OrderbookSnapshot { market: 1, book: b } => book = Some(b),
+            WsMessage::OrderbookSnapshot {
+                market: 1, book: b, ..
+            } => book = Some(b),
             WsMessage::OrderbookUpdate {
                 market: 1,
                 side,
                 level,
+                ..
             } => {
                 book.as_mut()
                     .expect("update before snapshot")
@@ -141,11 +144,14 @@ async fn a_read_only_client_sees_devnet() {
     ws.subscribe(Subscription::Orderbook(1)).unwrap();
     let fresh = loop {
         match next(&mut rx).await {
-            WsMessage::OrderbookSnapshot { market: 1, book } => break book,
+            WsMessage::OrderbookSnapshot {
+                market: 1, book, ..
+            } => break book,
             WsMessage::OrderbookUpdate {
                 market: 1,
                 side,
                 level,
+                ..
             } => book.apply(side, level),
             _ => {}
         }

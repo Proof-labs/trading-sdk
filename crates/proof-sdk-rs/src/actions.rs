@@ -7,12 +7,12 @@
 
 use proof_trading_sdk::binary::{self, NoOrder};
 use proof_trading_sdk::types::{
-    Action, AmendOrder, ApproveAgent, AtomicBasketLeg, AtomicBasketOrder, CancelAllOrders,
-    CancelClientOrder, CancelClientOrders, CancelOrder, CancelOrders, CancelPositionTriggers,
-    CancelReplaceOrder, ClientTriggerGroupId, CreateSubAccount, EntryList, MarketConfig, MarketId,
-    MarketKind, OrderEntry, OrderId, OrderKind, OwnerAddress, PlaceOrder, PlaceOrders,
-    PositionEpoch, RevokeAgent, SetPositionTriggers, Side, SubAccountTransfer, TimeInForce,
-    TriggerLimb, WithdrawRequest,
+    Action, AmendEntry, AmendOrder, AmendOrders, ApproveAgent, AtomicBasketLeg, AtomicBasketOrder,
+    CancelAllOrders, CancelClientOrder, CancelClientOrders, CancelOrder, CancelOrders,
+    CancelPositionTriggers, CancelReplaceOrder, ClientTriggerGroupId, CreateSubAccount, EntryList,
+    MarketConfig, MarketId, MarketKind, OrderEntry, OrderId, OrderKind, OwnerAddress, PlaceOrder,
+    PlaceOrders, PositionEpoch, RevokeAgent, SetPositionTriggers, Side, SubAccountTransfer,
+    TimeInForce, TriggerLimb, WithdrawRequest,
 };
 
 use crate::address::Address;
@@ -182,6 +182,37 @@ pub fn amend_order(
         new_price,
         new_quantity,
     })
+}
+
+/// One amend of an [`amend_orders`] batch. Either field may be omitted to keep
+/// the resting order's current value.
+#[must_use]
+pub fn amend_entry(
+    order_id: OrderId,
+    new_price: Option<u64>,
+    new_quantity: Option<u64>,
+) -> AmendEntry {
+    AmendEntry {
+        order_id,
+        new_price,
+        new_quantity,
+    }
+}
+
+/// `AmendOrders`: 1 to [`MAX_ORDERS_PER_BATCH`](crate::MAX_ORDERS_PER_BATCH)
+/// resting orders of `owner` amended under one signature, each amended or
+/// refused on its own in order. Runs unconditionally in the post-only proposal
+/// band since crossing amends are always refused (`PostOnlyWouldCross`).
+///
+/// # Errors
+///
+/// [`Error::InvalidInput`] for no amends or more than
+/// [`MAX_ORDERS_PER_BATCH`](crate::MAX_ORDERS_PER_BATCH).
+pub fn amend_orders(owner: Address, amends: Vec<AmendEntry>) -> Result<Action> {
+    Ok(Action::AmendOrders(AmendOrders {
+        owner: owner.to_bytes(),
+        amends: entries(amends)?,
+    }))
 }
 
 /// `CancelReplaceOrder`: cancel exchange order `order_id` and place `order`
@@ -784,6 +815,17 @@ mod tests {
             panic!()
         };
         assert_eq!(c.client_order_ids.as_slice(), &[6, 7]);
+        let amends = vec![
+            amend_entry(10, Some(95_000_000), None),
+            amend_entry(11, None, Some(3)),
+        ];
+        let Action::AmendOrders(a) =
+            on_the_wire(&amend_orders(OWNER, amends.clone()).expect("two amends are in range"))
+        else {
+            panic!()
+        };
+        assert_eq!(a.owner, OWNER.to_bytes());
+        assert_eq!(a.amends.as_slice(), amends.as_slice());
 
         let over = MAX_ORDERS_PER_BATCH + 1;
         for refused in [
@@ -793,6 +835,8 @@ mod tests {
             cancel_orders(OWNER, vec![1; over]),
             cancel_client_orders(OWNER, Vec::new()),
             cancel_client_orders(OWNER, vec![1; over]),
+            amend_orders(OWNER, Vec::new()),
+            amend_orders(OWNER, vec![amend_entry(1, Some(1), None); over]),
         ] {
             assert!(matches!(refused, Err(Error::InvalidInput(_))));
         }

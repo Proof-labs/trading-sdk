@@ -9,14 +9,58 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **npm `next` channel:** once enabled, CI publishes browser-tested previews
+  from `dev` to `@proof-labs/trading-sdk-next`. Consumers can alias an exact
+  prerelease under the stable SDK import. Superseded runs can be skipped.
 - **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
   `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
   `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is
   not a map keyed by field name, or a name that is not a string (a status
   sent as the integer 0, for example), refuses the whole read.
+- **All SDKs:** `AmendOrders` (`0x38`) amends 1 to 100 resting orders under
+  one signature. Rust adds `actions::amend_orders`,
+  `ExchangeClient::amend_orders` / `ExchangeClient::wait_for_signed_receipt`
+  (verifying the committed report against the submitted owner and order ids in
+  request order), `Event::OrdersAmended`, and `Receipt::amendments` /
+  `Submitted::amendments`; TypeScript and Python add `AmendEntry` and
+  `AmendOrders`.
+- **Rust (`proof-sdk-rs`):** `Subscription::Market` streams a market's oracle
+  price and funding: a `MarketSnapshot`, then `OraclePrice` (with open
+  `OracleUnavailableReason`) and `MarketFunding` frames. Frames at or below
+  the snapshot height are dropped.
+- **Rust (`proof-sdk-rs`):** `WsClient` tracks each book's `seq`. It drops
+  repeated deltas, emits `WsMessage::OrderbookGap` on a sequence gap, keeps
+  the book invalid across refused resubscribes until a replacement snapshot
+  arrives, and bounds recovery with a snapshot deadline.
+- **Rust (`proof-sdk-rs`):** `InfoClient::markets_snapshot`,
+  `InfoClient::oracle_permissions`, `InfoClient::committed_receipt`, and
+  `InfoClient::deposit_address`. `oracle_permissions` and `committed_receipt`
+  honor `ClientConfig::with_max_read_bytes`, and `committed_receipt` returns
+  `Error::OrderResultUnreadable` for an executed transaction whose order
+  event does not parse, matching `wait_for_receipt`.
+- **Rust (`proof-trading-sdk`, `proof-sdk-rs`) & Python:** `account-v2`
+  supports resting `orders` from `proof-wire` `3c65da98` (`exchange#1723`)
+  while keeping pre-change account maps readable without conflating unreported
+  orders with an empty book (`AccountSnapshot::orders()` / `orders_available`
+  in Rust, `orders_available` in Python).
 
 ### Changed
 
+- **Breaking (Python):** Bridge reads use the shared Rust decoder. Payout
+  config returns `None` only for explicit MessagePack nil, not for a missing,
+  empty, or non-string `data` value. Invalid Base64 and malformed MessagePack
+  (including trailing bytes) raise `CodecError`. Duplicate map keys still
+  raise `CodecError`. Error messages now include the bridge route and decoder
+  detail. The decoder accepts byte arrays for fixed-width byte fields and
+  parked cursors. It checks integer widths and recognized fields that Python
+  previously ignored, including deposit token accounts.
+- **Breaking (Rust, `proof-trading-sdk`):** Import `Deposit` and `Withdraw`
+  from `proof_trading_sdk::types` instead of `proof_trading_sdk::errors::prelude`.
+  The incumbent wire still supports both types.
+- **Breaking (Rust, `proof-sdk-rs`):** `WsMessage::OrderbookSnapshot` gains
+  `height` and `seq`, `WsMessage::OrderbookUpdate` gains `height`, `seq`, and
+  `last`, and `AccountSnapshot` gains `orders_available`. Patterns or struct
+  literals naming every field need updating.
 - **Breaking (Rust, `proof-sdk-rs`):** `PredictionSettled` and `ConditionMet`
   gain `fund_charged`, the part of the settlement loss the pool's insurance
   fund paid for the owner; 0 when the engine did not report it, as on blocks
@@ -31,6 +75,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **TypeScript:** shared legacy GET and `/info` reads use a five-second
+  default fetch-and-body deadline and an 8 MiB JSON envelope limit. Configure
+  `readOptions` on `ExchangeClient`, or pass options to `queryOrderbook` and
+  `queryMarkets`. Check `GatewayHttpError.status` for HTTP failures and
+  `GatewayReadError.kind` for transport, deadline, or malformed JSON failures;
+  caller cancellation preserves the `AbortSignal` reason.
+- **Rust core:** signed submissions may be up to 12,276 bytes, the most the
+  gateway's 16 KiB `/exchange` body takes after base64. The old 4,096-byte
+  client limit refused full 100-entry order lists locally (`InvalidInput`)
+  before they reached the gateway.
+- `queryWithdrawal` sends the exact u64 withdrawal id, throws `RangeError`
+  for an id outside the u64 range, and rejects a record whose id differs
+  from the requested one as `GatewayReadError` kind `"binding"`.
 - Python order results reject malformed or out-of-range integer attributes,
   a non-string `unfilled` reason and non-string order lists as
   `OrderResultUnreadable`, preserving the executed transaction's hash for

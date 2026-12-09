@@ -97,6 +97,8 @@ export {
   type PlaceOrders,
   type CancelOrders,
   type CancelClientOrders,
+  type AmendEntry,
+  type AmendOrders,
   type OrderEntry,
   type LimitOrderEntry,
   type MarketOrderEntry,
