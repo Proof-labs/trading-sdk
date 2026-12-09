@@ -870,6 +870,19 @@ long-standing `"<code>: <message>"` format in `error` (so older clients that par
 code back out of it keep working), and `log` carries the chain's message verbatim. New
 code should read the structured `code` field: it is authoritative and needs no parsing.
 
+### Engine upgrade retries
+
+Code `152` (`UpgradeMaintenanceWindow`) without a block height means the node
+refused this submission before execution. The `log` gives the planned upgrade
+height. Check `client.status()` and retry once `latestHeight` reaches that
+height. Order cancels can also receive this refusal.
+
+The maintenance refusal does not cache the signed transaction or consume
+its nonce. If the signed bytes are still within the action's nonce window,
+you can resend them with `submitSignedTxCommit`. If an earlier submission of
+the same transaction had an unknown outcome, reconcile its hash before
+signing a replacement.
+
 ### Order of actions within a block
 
 Every cancel (`CancelOrders`, `CancelClientOrders`, `CancelAllOrders`) in a
