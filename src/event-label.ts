@@ -32,6 +32,15 @@ export interface EventLabelEvent {
   /** Epoch milliseconds, UTC. */
   settlementMs: bigint;
   oracleSource?: EventLabelRule | null;
+  /** `EventView`'s rule; read when `oracleSource` is absent. */
+  resolutionSource?:
+    | {
+        type: "MarketOracle";
+        market: number;
+        strikePrice: bigint;
+        comparison: PriceComparison | "Unknown";
+      }
+    | { type: "QuorumAttested" | "Unknown" };
   /** The first entry's underlying is an `UnderlyingPriceVsStrike` rule's
    *  market. */
   attachedConditionals?: readonly { underlyingMarket: number }[];
@@ -209,12 +218,12 @@ export function checkEventQuestionWithTables(
   options: Pick<EventLabelOptions, "tickerOf">,
 ): { ok: true } | { ok: false; refusal: EventLabelRefusal } {
   const question = event.question.replace(/\s+/g, " ").trim();
-  const source = event.oracleSource;
+  const source = eventRule(event);
   if (!source || source.kind === "QuorumAttested") {
     const parsed = parseQuestion(tables, question);
     return parsed.ok ? { ok: true } : parsed;
   }
-  const market = ruleMarket(event);
+  const market = ruleMarket(event, source);
   const ticker = market === undefined ? null : options.tickerOf(market);
   if ((market !== undefined && !ticker) || source.comparison === "Unknown") {
     return refuse({ kind: "RuleUnresolved" });
@@ -276,21 +285,31 @@ function resolveRule(
   event: EventLabelEvent,
   tickerOf: EventLabelOptions["tickerOf"],
 ): ResolvedRule | null {
-  const rule = event.oracleSource;
+  const rule = eventRule(event);
   if (!rule || rule.kind === "QuorumAttested") return null;
   if (rule.comparison === "Unknown") return null;
-  const market = ruleMarket(event);
+  const market = ruleMarket(event, rule);
   if (market === undefined) return null;
   const ticker = tickerOf(market);
   if (!ticker) return null;
   return { ticker, strikePrice: rule.strikePrice, comparison: rule.comparison };
 }
 
+/** `EventInfo` and `EventView` name the rule differently. */
+function eventRule(event: EventLabelEvent): EventLabelRule | null {
+  if (event.oracleSource) return event.oracleSource;
+  const source = event.resolutionSource;
+  if (source?.type !== "MarketOracle") return null;
+  const { market, strikePrice, comparison } = source;
+  return { kind: "MarketOracle", market, strikePrice, comparison };
+}
+
 /** `undefined` for an `UnderlyingPriceVsStrike` rule with no attached
  *  conditional. */
-function ruleMarket(event: EventLabelEvent): number | undefined {
-  const rule = event.oracleSource;
-  if (!rule || rule.kind === "QuorumAttested") return undefined;
+function ruleMarket(
+  event: EventLabelEvent,
+  rule: Exclude<EventLabelRule, { kind: "QuorumAttested" }>,
+): number | undefined {
   if (rule.kind === "MarketOracle") return rule.market;
   return event.attachedConditionals?.[0]?.underlyingMarket;
 }

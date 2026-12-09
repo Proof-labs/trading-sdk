@@ -540,6 +540,40 @@ describe("public barrel: event label", () => {
     const refusal: barrel.EventLabelRefusal = { kind: "Subject" };
     expect(barrel.eventLabelRefusalMessage(refusal)).toMatch(/topic/);
   });
+
+  it("reads an EventView's resolutionSource as its oracle rule", () => {
+    const view: barrel.EventView = {
+      eventId: 7,
+      binaryMarket: 100,
+      question: "Will BTC trade above $100,000 at settlement?",
+      settlementMs: 1_798_675_200_000n,
+      resolutionWindowMs: 3_600_000n,
+      status: "Trading",
+      outcome: null,
+      createdMs: 0n,
+      resolvedMs: null,
+      resolutionSource: {
+        type: "MarketOracle",
+        market: 1,
+        strikePrice: 100_000_000_000n,
+        comparison: "GreaterThan",
+      },
+      attachedConditionals: [],
+    };
+    const tickerOf = (market: number) => (market === 1 ? "BTC" : undefined);
+    expect(
+      barrel.deriveEventLabel(view, {
+        tickerOf,
+        today: new Date("2026-12-02T00:00:00Z"),
+      }),
+    ).toEqual({ ok: true, label: "BTC|>100K|DEC31" });
+    expect(
+      barrel.checkEventQuestion(
+        { ...view, question: "Will BTC be above $90,000?" },
+        { tickerOf },
+      ),
+    ).toMatchObject({ ok: false, refusal: { kind: "RuleMismatch" } });
+  });
 });
 
 // Historical policy records remain readable, but not assignable to a new action.
