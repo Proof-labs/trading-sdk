@@ -761,8 +761,9 @@ On the planned hot-vault route, a finalized `Executed` Squads proposal
 establishes queue admission, not payment. The Solana bridge program pays the
 recipient from the hot vault. Each Paid voter must independently verify the finalized
 canonical Solana withdrawal record in state `Paid`. The DevNet plan calls for
-three matching votes from a roster of four bridge operators. The engine counts
-matching votes against the active operator receipt registry's threshold.
+three matching votes from a roster of four bridge operators. The engine requires
+at least three matching votes, or the active operator receipt registry's
+threshold if that is higher (DEC-325).
 
 The planned refund paths require different finalized Solana evidence:
 
