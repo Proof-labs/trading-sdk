@@ -9,21 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **npm `next` channel:** once enabled, CI publishes browser-tested previews
-  from `dev` to `@proof-labs/trading-sdk-next`. Consumers can alias an exact
-  prerelease under the stable SDK import. Superseded runs can be skipped.
 - **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
   `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
   `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is
   not a map keyed by field name, or a name that is not a string (a status
   sent as the integer 0, for example), refuses the whole read.
-- **All SDKs:** `AmendOrders` (`0x38`) amends 1 to 100 resting orders under
-  one signature. Rust adds `actions::amend_orders`,
-  `ExchangeClient::amend_orders` / `ExchangeClient::wait_for_signed_receipt`
-  (verifying the committed report against the submitted owner and order ids in
-  request order), `Event::OrdersAmended`, and `Receipt::amendments` /
-  `Submitted::amendments`; TypeScript and Python add `AmendEntry` and
-  `AmendOrders`.
 - **Rust (`proof-sdk-rs`):** `Subscription::Market` streams a market's oracle
   price and funding: a `MarketSnapshot`, then `OraclePrice` (with open
   `OracleUnavailableReason`) and `MarketFunding` frames. Frames at or below
@@ -43,19 +33,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   while keeping pre-change account maps readable without conflating unreported
   orders with an empty book (`AccountSnapshot::orders()` / `orders_available`
   in Rust, `orders_available` in Python).
-- **TypeScript:** `deriveEventLabel(event, { tickerOf, today })` derives an
-  event's short label, `SUB|PRED|DATE` (`BTC|>81.45K|OCT21`), from its
-  question, settlement time and oracle rule. It returns `{ ok: true, label }`,
-  or `{ ok: false, label, refusal }` where `label` is the question's own words
-  compressed and `refusal` says why there is no structured label (`Subject`,
-  `Predicate`, `Negation`, `Or`, `RangeOrder`). `checkEventQuestion(event,
-{ tickerOf })` checks a new event's question before it is proposed, also
-  refusing a question that differs from the event's oracle rule
-  (`RuleMismatch`, `RuleUnresolved`); the rule's ticker counts as a subject
-  without a table entry, and a rule with no market yet checks only the
-  comparison and number. `disambiguateEventLabels` appends
-  ` #{id}` to labels shared within a list; `eventLabelRefusalMessage` words a
-  refusal. TypeScript only, pure (no WASM); no wire change.
 
 ### Changed
 
@@ -88,23 +65,59 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Rust core:** signed submissions may be up to 12,276 bytes, the most the
+  gateway's 16 KiB `/exchange` body takes after base64. The old 4,096-byte
+  client limit refused full 100-entry order lists locally (`InvalidInput`)
+  before they reached the gateway.
+- Python order results reject malformed or out-of-range integer attributes,
+  a non-string `unfilled` reason and non-string order lists as
+  `OrderResultUnreadable`, preserving the executed transaction's hash for
+  reconciliation.
+
+## [17.1.0] — 2026-12-10
+
+npm only: a MINOR on proof-wire 16.0.0 (exchange 2.31.0, protocol 19.0).
+`AmendOrders` (`0x38`) is a new action and the event label parser is new; no
+existing message changes its bytes. `GatewayReadError.kind` gains
+`"transport"`. The Rust and Python entries above stay under [Unreleased].
+
+### Added
+
+- **npm `next` channel:** once enabled, CI publishes browser-tested previews
+  from `dev` to `@proof-labs/trading-sdk-next`. Consumers can alias an exact
+  prerelease under the stable SDK import. Superseded runs can be skipped.
+- **All SDKs:** `AmendOrders` (`0x38`) amends 1 to 100 resting orders under
+  one signature. Rust adds `actions::amend_orders`,
+  `ExchangeClient::amend_orders` / `ExchangeClient::wait_for_signed_receipt`
+  (verifying the committed report against the submitted owner and order ids in
+  request order), `Event::OrdersAmended`, and `Receipt::amendments` /
+  `Submitted::amendments`; TypeScript and Python add `AmendEntry` and
+  `AmendOrders`.
+- **TypeScript:** `deriveEventLabel(event, { tickerOf, today })` derives an
+  event's short label, `SUB|PRED|DATE` (`BTC|>81.45K|OCT21`), from its
+  question, settlement time and oracle rule. It returns `{ ok: true, label }`,
+  or `{ ok: false, label, refusal }` where `label` is the question's own words
+  compressed and `refusal` says why there is no structured label (`Subject`,
+  `Predicate`, `Negation`, `Or`, `RangeOrder`). `checkEventQuestion(event,
+{ tickerOf })` checks a new event's question before it is proposed, also
+  refusing a question that differs from the event's oracle rule
+  (`RuleMismatch`, `RuleUnresolved`); the rule's ticker counts as a subject
+  without a table entry, and a rule with no market yet checks only the
+  comparison and number. `disambiguateEventLabels` appends
+  ` #{id}` to labels shared within a list; `eventLabelRefusalMessage` words a
+  refusal. TypeScript only, pure (no WASM); no wire change.
+
+### Fixed
+
 - **TypeScript:** shared legacy GET and `/info` reads use a five-second
   default fetch-and-body deadline and an 8 MiB JSON envelope limit. Configure
   `readOptions` on `ExchangeClient`, or pass options to `queryOrderbook` and
   `queryMarkets`. Check `GatewayHttpError.status` for HTTP failures and
   `GatewayReadError.kind` for transport, deadline, or malformed JSON failures;
   caller cancellation preserves the `AbortSignal` reason.
-- **Rust core:** signed submissions may be up to 12,276 bytes, the most the
-  gateway's 16 KiB `/exchange` body takes after base64. The old 4,096-byte
-  client limit refused full 100-entry order lists locally (`InvalidInput`)
-  before they reached the gateway.
 - `queryWithdrawal` sends the exact u64 withdrawal id, throws `RangeError`
   for an id outside the u64 range, and rejects a record whose id differs
   from the requested one as `GatewayReadError` kind `"binding"`.
-- Python order results reject malformed or out-of-range integer attributes,
-  a non-string `unfilled` reason and non-string order lists as
-  `OrderResultUnreadable`, preserving the executed transaction's hash for
-  reconciliation.
 
 ## [17.0.0] — 2026-11-30
 
@@ -3118,7 +3131,8 @@ Initial public release.
 - Wire envelope v2 with the `ProofExchange-v3` signing domain and 32-byte
   `chain_id` binding.
 
-[Unreleased]: https://github.com/Proof-labs/trading-sdk/compare/npm-v13.2.0...HEAD
+[Unreleased]: https://github.com/Proof-labs/trading-sdk/compare/npm-v17.1.0...HEAD
+[17.1.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v17.0.0...npm-v17.1.0
 [13.2.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v13.1.0...npm-v13.2.0
 [13.1.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v13.0.0...npm-v13.1.0
 [13.0.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v12.1.0...npm-v13.0.0
