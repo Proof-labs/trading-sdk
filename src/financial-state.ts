@@ -68,6 +68,99 @@ export type FinancialState = FinancialLedger &
     | { format: 3; plp?: never }
   );
 
+/** One position of a version 2 financial read, with the funding it owes or is owed. */
+export interface LedgerPosition {
+  market: number;
+  side: "buy" | "sell" | "unknown";
+  size: bigint;
+  /** Average entry price, rounded down. */
+  entryPrice: bigint;
+  /** Total entry cost in micro-USDC, rounded up. */
+  entryCost: bigint;
+  /** Funding accrued since the position last settled, to the owner; negative is owed. */
+  pendingFunding: bigint;
+}
+/** One account of a version 2 financial read (proof-wire `query_v2::AccountLedger`). */
+export interface AccountLedger {
+  owner: string;
+  balance: bigint | null;
+  /** Lifetime fee/rebate counter, NOT a cash balance to add to conservation sums. */
+  feesAccrued: bigint | null;
+  /** A null side means the market's fee applies on that side. */
+  feeOverride: {
+    takerFeeBps: number | null;
+    makerFeeBps: number | null;
+  } | null;
+  rollingVolume: { lastUpdateMs: bigint; volumeMicroUsdc: bigint } | null;
+  positions: LedgerPosition[];
+  /** The stored fee-override seq, or that the node did not report it. */
+  feeOverrideSeq: FeeOverrideSeqRead;
+}
+/**
+ * An account's fee-override seq as a version 2 financial read reports it.
+ * Check `reported` before reading `seq`: a node that predates the field
+ * reports nothing, and the chain may then hold a seq the read does not show.
+ * With `reported: true`, `seq` is the highest seq a quorum
+ * `SetAccountFeeOverride` has accepted (a new proposal must name a higher
+ * one), or `null` when none was ever accepted.
+ */
+export type FeeOverrideSeqRead =
+  { reported: false } | { reported: true; seq: bigint | null };
+/** One market of a version 2 financial read (proof-wire `query_v2::MarketLedger`). */
+export interface MarketLedger {
+  market: number;
+  poolId: number;
+  szDecimals: number;
+  makerFeeBps: number;
+  takerFeeBps: number;
+  feeTiers: {
+    min30dVolumeMicroUsdc: bigint;
+    makerFeeTenthBps: number;
+    takerFeeTenthBps: number;
+  }[];
+  fundingIntervalMs: bigint | null;
+  maxFundingRateBps: number;
+  cumulativeFunding: bigint | null;
+  fundingRateBps: bigint | null;
+  lastFundingTimeMs: bigint | null;
+  markPriceEwma: bigint | null;
+  /** Exact rate of the last funding interval, in units of 1e-8. */
+  fundingRate: bigint | null;
+}
+/**
+ * `GET /v2/financial/state` (proof-wire `query_v2::FinancialState`): the
+ * selected finalized ledgers, keyed by field name. Raw stored amounts, no
+ * equity, solvency or withdrawal verdict, and no finalized-state witness.
+ */
+export interface FinancialStateView {
+  format: number;
+  finalizedHeight: bigint;
+  finalizedTimeMs: bigint;
+  accounts: AccountLedger[];
+  markets: MarketLedger[];
+  feePoolBalance: bigint | null;
+  insurancePools: { poolId: number; balance: bigint | null }[];
+}
+
+/** Bind a decoded version 2 read to the selection it answers. */
+export function bindFinancialStateView(
+  view: FinancialStateView,
+  selection: FinancialStateSelection,
+): FinancialStateView {
+  const expected = canonicalFinancialSelection(selection);
+  equal(
+    view.accounts.map((a) => a.owner),
+    expected.owners,
+    "account coverage/order",
+  );
+  equal(
+    view.markets.map((m) => m.market),
+    expected.markets,
+    "market coverage/order",
+  );
+  return view;
+}
+
 function invalid(field: string): never {
   throw new Error(`financial state decode: invalid ${field}`);
 }

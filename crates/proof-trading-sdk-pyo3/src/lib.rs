@@ -340,6 +340,24 @@ fn decode_account_view<'py>(py: Python<'py>, bytes: &[u8]) -> PyResult<Bound<'py
     Ok(account)
 }
 
+/// Decode the map-encoded version 2 financial read through the shared wire
+/// `FinancialState`. Each account's `fee_override_seq` key is left out when
+/// the node predates it, so `None` always means "never accepted".
+#[pyfunction]
+fn decode_financial_state<'py>(py: Python<'py>, bytes: &[u8]) -> PyResult<Bound<'py, PyAny>> {
+    let (state, reported) =
+        core_sdk::query::decode_financial_state(bytes).map_err(PyValueError::new_err)?;
+    let value = pythonize::pythonize(py, &state).map_err(map_pythonize_err)?;
+    if !reported {
+        if let Some(accounts) = value.cast::<PyDict>()?.get_item("accounts")? {
+            for account in accounts.try_iter()? {
+                account?.cast::<PyDict>()?.del_item("fee_override_seq")?;
+            }
+        }
+    }
+    Ok(value)
+}
+
 /// Decode raw settled account facts through the shared wire AccountStateInfo.
 #[pyfunction]
 fn decode_account_state<'py>(
@@ -743,6 +761,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(decode_markets_snapshot, m)?)?;
     m.add_function(wrap_pyfunction!(decode_account_state, m)?)?;
     m.add_function(wrap_pyfunction!(decode_account_view, m)?)?;
+    m.add_function(wrap_pyfunction!(decode_financial_state, m)?)?;
     m.add(
         "MAX_BOOK_BYTES",
         core_sdk::finalized_orderbook::MAX_BOOK_BYTES,

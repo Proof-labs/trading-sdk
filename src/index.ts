@@ -553,6 +553,11 @@ export {
   type FinancialState,
   type FinancialAccountState,
   type FinancialMarketState,
+  type FinancialStateView,
+  type AccountLedger,
+  type FeeOverrideSeqRead,
+  type MarketLedger,
+  type LedgerPosition,
 } from "./financial-state.js";
 export {
   decodeAccountState,

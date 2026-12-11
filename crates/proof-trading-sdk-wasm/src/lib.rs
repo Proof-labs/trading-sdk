@@ -139,6 +139,17 @@ pub enum ReadKind {
     InsuranceFundState = 7,
     /// `query_v2::Account` (`GET /v2/account/{owner}`).
     AccountV2 = 15,
+    /// `query_v2::FinancialState` (`GET /v2/financial/state`), as
+    /// `{ state, fee_override_seq_reported }`: `false` when the node predates
+    /// `fee_override_seq`, so each account's `null` does not mean "never set".
+    FinancialStateV2 = 16,
+}
+
+/// A version 2 financial read and whether its node reported `fee_override_seq`.
+#[derive(serde::Serialize)]
+struct FinancialStateRead<'a> {
+    state: &'a core_sdk::query::FinancialState,
+    fee_override_seq_reported: bool,
 }
 
 fn decode_as<T: serde::de::DeserializeOwned + serde::Serialize>(
@@ -190,6 +201,14 @@ pub fn decode_read(kind: ReadKind, bytes: &[u8]) -> Result<JsValue, JsError> {
             let view = core_sdk::query::decode_account_view(bytes)
                 .map_err(|error| JsError::new(&error))?;
             to_bigint_js(&view)
+        }
+        ReadKind::FinancialStateV2 => {
+            let (state, fee_override_seq_reported) = core_sdk::query::decode_financial_state(bytes)
+                .map_err(|error| JsError::new(&error))?;
+            to_bigint_js(&FinancialStateRead {
+                state: &state,
+                fee_override_seq_reported,
+            })
         }
         ReadKind::AdminAction => decode_as::<governance::AdminAction>(bytes),
         // Preserve positional bridge reads in WASM. Python requires named maps.

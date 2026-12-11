@@ -189,6 +189,10 @@ MAX_ACCOUNT_STATE_BYTES: int
 
 def decode_account_view(bytes: bytes) -> dict: ...
 
+def decode_financial_state(bytes: bytes) -> dict:
+    """Version 2 financial read; ``fee_override_seq`` is left out when the node predates it."""
+    ...
+
 def decode_account_state(bytes: bytes, owner: bytes) -> dict:
     """Canonical raw account state with owner binding and strict record widths."""
     ...

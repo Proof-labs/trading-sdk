@@ -85,6 +85,7 @@ import {
 import {
   accountInfoFromWasm,
   accountViewFromWasm,
+  financialStateViewFromWasm,
   openOrdersFromWasm,
   eventInfoFromWasm,
   marketConfigFromWasm,
@@ -107,9 +108,12 @@ import {
 import { decodeAccountState, type AccountState } from "./account-state.js";
 import { decodeFundingInfo, type FundingInfo } from "./funding.js";
 import {
+  bindFinancialStateView,
+  canonicalFinancialSelection,
   fetchFinancialState,
   type FinancialState,
   type FinancialStateSelection,
+  type FinancialStateView,
 } from "./financial-state.js";
 import { getWasm, ready as initWasm, type WasmCore } from "./wasm-loader.js";
 import {
@@ -2355,6 +2359,31 @@ export class ExchangeClient {
     selection: FinancialStateSelection,
   ): Promise<FinancialState> {
     return fetchFinancialState(this.gatewayUrl, selection, this.httpTransport);
+  }
+
+  /** The version 2 financial read, `GET /v2/financial/state`: the same
+   *  selection as `queryFinancialState`, keyed by field name, with each
+   *  account's stored `feeOverrideSeq`. A `SetAccountFeeOverride` proposal
+   *  must name a higher seq. Raw finalized ledger facts, not authorization,
+   *  and no finalized-state witness. */
+  async queryFinancialStateV2(
+    selection: FinancialStateSelection,
+  ): Promise<FinancialStateView> {
+    const expected = canonicalFinancialSelection(selection);
+    const path = `/v2/financial/state?markets=${expected.markets.join(",")}&owners=${expected.owners.join(",")}`;
+    const json = await this.apiWireJson(
+      `${this.readBaseUrl}${path}`,
+      "account",
+    );
+    return bindFinancialStateView(
+      financialStateViewFromWasm(
+        this.decodeReadReady(
+          "FinancialStateV2",
+          fromBase64(requireEncodedData(json, "financial state v2")),
+        ),
+      ),
+      expected,
+    );
   }
 
   /** Raw finalized ledger facts, independent of oracle valuation. Not authorization. */
