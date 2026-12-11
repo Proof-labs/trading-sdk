@@ -79,6 +79,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   detail. The decoder accepts byte arrays for fixed-width byte fields and
   parked cursors. It checks integer widths and recognized fields that Python
   previously ignored, including deposit token accounts.
+- **Breaking (Rust, `proof-trading-sdk`):** `SignerError` is
+  `#[non_exhaustive]` and gains `SignatureMismatch`, returned when a backend's
+  bridge signature does not verify against its public key (previously a
+  `Backend` string). An exhaustive `match` on `SignerError` needs a wildcard
+  arm. Python's signing handle raises `ValueError` with "signer returned a
+  signature that does not verify against its public key".
 - **Breaking (Rust, `proof-trading-sdk`):** Import `Deposit` and `Withdraw`
   from `proof_trading_sdk::types` instead of `proof_trading_sdk::errors::prelude`.
   The incumbent wire still supports both types.
@@ -167,6 +173,12 @@ existing message changes its bytes. `GatewayReadError.kind` gains
 
 ### Fixed
 
+- **Bridge signing:** TypeScript bridge helpers accept an `ExternalSigner`
+  and strictly verify the returned signature against its public key. Bare
+  callbacks still get a length check only. Rust's `BridgeMessage::sign` and
+  Python bridge signing handles also verify against the signer's key. The shared
+  core function is `signer::verify_raw_signature`, exposed to TypeScript by
+  the WASM export `verify_raw_signature`.
 - **TypeScript:** shared legacy GET and `/info` reads use a five-second
   default fetch-and-body deadline and an 8 MiB JSON envelope limit. Configure
   `readOptions` on `ExchangeClient`, or pass options to `queryOrderbook` and

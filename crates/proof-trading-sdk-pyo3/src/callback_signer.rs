@@ -1,5 +1,4 @@
 //! Canonical messages for external signers; signatures are checked before use.
-use ed25519_dalek::{Signature, VerifyingKey};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -41,14 +40,5 @@ pub(super) fn account_ws_auth_message<'py>(
 
 #[pyfunction]
 pub(super) fn verify_raw_signature(public_key: &[u8], signature: &[u8], message: &[u8]) -> bool {
-    let Ok(key_bytes) = <&[u8; 32]>::try_from(public_key) else {
-        return false;
-    };
-    let Ok(key) = VerifyingKey::from_bytes(key_bytes) else {
-        return false;
-    };
-    let Ok(signature) = Signature::from_slice(signature) else {
-        return false;
-    };
-    key.verify_strict(message, &signature).is_ok()
+    core_sdk::signer::verify_raw_signature(public_key, signature, message)
 }
