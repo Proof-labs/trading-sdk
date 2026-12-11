@@ -524,38 +524,42 @@ function secondNumber(text: string): EventLabelRefusal | null {
     const day = n >= 1 && n <= 31;
     const year = /^\d{4}$/.test(m[3]) && n >= 1900 && n <= 2199;
     const at = start + m.index;
-    if (/^:\d{2}/.test(text.slice(at + m[0].length))) continue; // a clock time
+    const after = text.slice(at + m[0].length);
+    if (bare && isClockHour(n, after)) continue;
     const dated =
       bare &&
       (day || year) &&
-      inDatePhrase(
-        text.slice(0, at),
-        text.slice(at + m[0].length),
-        year ? "year" : "day",
-      );
+      inDatePhrase(text.slice(0, at), after, year ? "year" : "day");
     if (!dated) return { kind: "Or", word };
   }
   return null;
 }
 
-/** A number is in a date phrase when the word after it is a date word, a
- *  joiner or nothing; the words before it, read backwards over date words
- *  and joiners, reach a date preposition or `between`; and a day has a month
- *  on either side: `on Dec. 30 or 31`, `on 30 or 31 of December`,
- *  `between December 30 and 31`, `by 2026 or 2027`. */
+/** The hour of a clock time: `12:00`, `1 pm`. */
+function isClockHour(hour: number, after: string): boolean {
+  const minutes = /^:(\d{2})(?!\d)/.exec(after);
+  if (minutes) return hour <= 23 && Number(minutes[1]) <= 59;
+  return hour >= 1 && hour <= 12 && /^\s?[ap]\.?m\b/.test(after);
+}
+
+/** A number is in a date phrase when the words before it, read backwards
+ *  over date words and joiners, reach a date preposition or `between`, and a
+ *  day has a month on either side: `on Dec. 30 or 31`,
+ *  `on 30 or 31 of December`, `between December 30 and 31`,
+ *  `by 2026 or 2027`. A year straight after `at` is a number (`at 2000`). */
 function inDatePhrase(
   before: string,
   after: string,
   kind: "day" | "year",
 ): boolean {
-  const ahead = phraseWords(after);
-  if (ahead.length > 0 && !isDateWord(ahead[0])) return false;
   let anchored = kind === "year";
-  for (const w of ahead) {
+  for (const w of phraseWords(after)) {
     if (!isDateWord(w) || DATE_PREPOSITION.test(w)) break;
     if (MONTH_TOKEN.test(w)) anchored = true;
   }
-  for (const w of phraseWords(before).reverse()) {
+  const back = phraseWords(before).reverse();
+  if (kind === "year" && back[0] === "at") return false;
+  for (const w of back) {
     if (w === "between") return anchored;
     if (!isDateWord(w)) return false;
     if (MONTH_TOKEN.test(w)) anchored = true;

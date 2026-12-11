@@ -1353,8 +1353,8 @@ describe("checkEventQuestion: a new event's question (WebAdmin)", () => {
       refusal: { kind: "Or", word: "or" },
     });
     expect(
-      check("Will BTC be above $80,000 on Dec. 31 and 25 contracts trade?"),
-    ).toEqual({ ok: false, refusal: { kind: "Or", word: "and" } });
+      check("Will BTC be above $80,000 or trade at 2000 on Dec. 31?"),
+    ).toEqual({ ok: false, refusal: { kind: "Or", word: "or" } });
   });
 
   it("compares the number exactly, without floats", () => {
@@ -1619,8 +1619,8 @@ describe("event label: rule 5 and DATE", () => {
       "Will ETH hit $10K or 30 by June 30, 2027?",
       "Will BTC be between $80,000 and $90,000 or 25 on Dec. 31?",
       "Will BTC be above $100,000 by the end of 2026 or 25?",
-      "Will BTC be above $100,000 on Dec. 31 and 25 contracts trade?",
       "Will BTC be above $100,000 or at 25 on Dec. 31?",
+      "Will BTC be above $100,000 or trade at 2000 on Dec. 31?",
     ]) {
       expect(derive(SPEC_INITIAL, q, "2026-12-31T21:00Z")).toMatchObject({
         ok: false,
@@ -1650,6 +1650,14 @@ describe("event label: rule 5 and DATE", () => {
         "BTC|>100K|DEC31",
       ],
       [
+        "Will BTC be above $100,000 between December 30 and 31 inclusive?",
+        "BTC|>100K|DEC31",
+      ],
+      [
+        "Will BTC be above $100,000 at 12 or 1 pm on Dec. 31?",
+        "BTC|>100K|DEC31",
+      ],
+      [
         "Will BTC be above $100,000 by the end of 2026 or 2027?",
         "BTC|>100K|DEC31",
       ],
@@ -1659,6 +1667,23 @@ describe("event label: rule 5 and DATE", () => {
         label,
       });
     }
+  });
+
+  it("keeps a date phrase with words after it, and refuses a ratio", () => {
+    expect(
+      derive(
+        WITH_ENTRIES,
+        "Will the Fed cut 25bp at the December 8 or 9, 2026 FOMC meeting?",
+        "2026-12-09T19:00Z",
+      ).ok,
+    ).toBe(true);
+    expect(
+      derive(
+        SPEC_INITIAL,
+        "Will BTC be above $100,000 or 50:50 on Dec. 31?",
+        "2026-12-31T21:00Z",
+      ),
+    ).toMatchObject({ ok: false, refusal: { kind: "Or" } });
   });
 
   it("reads a day-first deadline like a month-first one", () => {
