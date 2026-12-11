@@ -16,8 +16,7 @@ fn addresses_are_exact_with_both_wire_encodings() {
         Value::Array(vec![Value::from(171); 20]),
     ] {
         let decoded = decode_authorities(&encoded(&authorities(address))).unwrap();
-        assert_eq!(decoded.relayer[0].0, [171; 20]);
-        assert_eq!(decoded.scheduled_ops[0].0, [171; 20]);
+        assert_eq!(decoded.oracle, vec![Address([171; 20])]);
     }
     for address in [
         Value::Binary(vec![171; 21]),
@@ -93,16 +92,40 @@ fn liquidation_uses_wire_default_and_exact_ranges_shapes() {
     assert!(decode_liquidation_config(&[0x92, 0xcb, 0, 0, 0, 0, 0, 0, 0, 0, 0x90]).is_err());
 }
 
+/// The oracle list is the second slot; the five retired slots are validated
+/// and dropped, whether empty (protocol 20) or not (an earlier node).
+#[test]
+fn only_the_oracle_slot_is_returned() {
+    let list = |byte: u8| Value::Array(vec![Value::Binary(vec![byte; 20])]);
+    let sets: Vec<Value> = (1..=6).map(list).collect();
+    let decoded = decode_authorities(&encoded(&Value::Array(sets))).unwrap();
+    assert_eq!(
+        decoded,
+        Authorities {
+            oracle: vec![Address([2; 20])]
+        }
+    );
+
+    let mut sets = vec![Value::Array(vec![]); 6];
+    sets[1] = list(9);
+    let decoded = decode_authorities(&encoded(&Value::Array(sets))).unwrap();
+    assert_eq!(decoded.oracle, vec![Address([9; 20])]);
+
+    let mut sets = vec![Value::Array(vec![]); 6];
+    sets[3] = Value::Array(vec![Value::Binary(vec![0; 19])]);
+    assert!(decode_authorities(&encoded(&Value::Array(sets))).is_err());
+}
+
 #[test]
 fn engine_array_address_sets_obey_entry_and_total_byte_limits() {
     let address = Value::Array(vec![Value::from(171); 20]);
     let mut sets = vec![Value::Array(vec![]); 6];
-    sets[0] = Value::Array(vec![address.clone(); MAX_AUTHORITY_SET_ENTRIES]);
+    sets[1] = Value::Array(vec![address.clone(); MAX_AUTHORITY_SET_ENTRIES]);
     let decoded = decode_authorities(&encoded(&Value::Array(sets.clone()))).unwrap();
-    assert_eq!(decoded.relayer.len(), MAX_AUTHORITY_SET_ENTRIES);
-    assert_eq!(decoded.relayer.last().unwrap().0, [171; 20]);
+    assert_eq!(decoded.oracle.len(), MAX_AUTHORITY_SET_ENTRIES);
+    assert_eq!(decoded.oracle.last().unwrap().0, [171; 20]);
 
-    sets[0] = Value::Array(vec![address.clone(); MAX_AUTHORITY_SET_ENTRIES + 1]);
+    sets[1] = Value::Array(vec![address.clone(); MAX_AUTHORITY_SET_ENTRIES + 1]);
     assert!(decode_authorities(&encoded(&Value::Array(sets))).is_err());
 
     let full = Value::Array(vec![

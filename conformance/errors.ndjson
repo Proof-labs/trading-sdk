@@ -94,11 +94,9 @@
 {"case":"manifest/109","code":109,"log":null,"expect":{"name":"InsuranceAllocationZeroAmount"}}
 {"case":"manifest/110","code":110,"log":null,"expect":{"name":"InsuranceAmountExceedsI64"}}
 {"case":"manifest/111","code":111,"log":null,"expect":{"name":"LiquidationRefused"}}
-{"case":"manifest/113","code":113,"log":null,"expect":{"name":"InsuranceAccountWithdrawal"}}
 {"case":"manifest/114","code":114,"log":null,"expect":{"name":"InsuranceActionRefused"}}
 {"case":"manifest/115","code":115,"log":null,"expect":{"name":"LiquidationBatchTooManyOwners"}}
 {"case":"manifest/116","code":116,"log":null,"expect":{"name":"LiquidationBatchOverBudget"}}
-{"case":"manifest/123","code":123,"log":null,"expect":{"name":"DepositLimitExceeded"}}
 {"case":"manifest/124","code":124,"log":null,"expect":{"name":"EventPoolMismatch"}}
 {"case":"manifest/125","code":125,"log":null,"expect":{"name":"ConditionalLotOffUnderlyingGrid"}}
 {"case":"manifest/130","code":130,"log":null,"expect":{"name":"MarketReduceOnly"}}
@@ -127,8 +125,6 @@
 {"case":"manifest/154","code":154,"log":null,"expect":{"name":"PayoutRecordedForAnotherWithdrawal"}}
 {"case":"manifest/155","code":155,"log":null,"expect":{"name":"MarketSettingsChanged"}}
 {"case":"manifest/156","code":156,"log":null,"expect":{"name":"PostOnlyNotResting"}}
-{"case":"manifest/157","code":157,"log":null,"expect":{"name":"AuthorityDomainRetired"}}
-{"case":"manifest/158","code":158,"log":null,"expect":{"name":"DirectCustodyClosed"}}
 {"case":"manifest/159","code":159,"log":null,"expect":{"name":"EventSettlesByQuorum"}}
 {"case":"manifest/255","code":255,"log":null,"expect":{"name":"InternalError"}}
 {"case":"code50/oi_log","code":50,"log":"open interest limit exceeded on market 7: would be 4, cap 3","expect":{"name":"OpenInterestLimitExceeded"}}

@@ -741,8 +741,8 @@ Ordinary-account support remains deferred in [#360](https://github.com/Proof-lab
 
 #### Operator actions (privileged)
 
-`OperatorAction` covers oracle-feeder, custody and bridge-operator actions — e.g.
-`SubmitOracleObservation`, `Deposit`, `VoteDeposit`. Markets are created and
+`OperatorAction` covers oracle-feeder, oracle-key and bridge-operator actions —
+e.g. `SubmitOracleObservation`, `ResolveEvent`, `VoteDeposit`. Markets are created and
 changed only through governance (`CreateMarket` and `UpdateMarketFees` inside
 `ProposeAdminAction`). **A trading
 integration never needs these.** Each is gated by a dedicated engine allowlist

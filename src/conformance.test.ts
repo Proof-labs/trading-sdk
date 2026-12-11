@@ -332,24 +332,6 @@ function toAction(
           newQuantity: bigOrNull(input.new_quantity),
         },
       };
-    case ActionType.Deposit:
-      return {
-        type: "Deposit",
-        data: {
-          owner: bytes(input.owner),
-          amount: big(input.amount),
-          signer: bytes(input.signer),
-        },
-      };
-    case ActionType.Withdraw:
-      return {
-        type: "Withdraw",
-        data: {
-          owner: bytes(input.owner),
-          amount: big(input.amount),
-          signer: bytes(input.signer),
-        },
-      };
     case ActionType.WithdrawRequest:
       return {
         type: "WithdrawRequest",
@@ -956,17 +938,6 @@ function toAdminAction(input: unknown): import("./types.js").AdminAction {
       },
     };
   }
-  if (v.SetDepositLimit) {
-    const d = v.SetDepositLimit as Record<string, unknown>;
-    return {
-      kind: "SetDepositLimit",
-      value: {
-        perDepositMaxMicroUsdc: big(d.per_deposit_max_micro_usdc),
-        windowCapMicroUsdc: big(d.window_cap_micro_usdc),
-        windowSecs: d.window_secs as number,
-      },
-    };
-  }
   if (v.SetMarketStatus) {
     const s = v.SetMarketStatus as Record<string, unknown>;
     return {
@@ -1382,7 +1353,7 @@ describe("conformance vectors (TypeScript)", () => {
     // set-deposit-limit, set-market-status, update-market-fees,
     // set-account-fee-override), approve, reject, and the PauseMarket
     // emergency arm.
-    expect(govCases.length).toBe(41);
+    expect(govCases.length).toBe(40);
     for (const c of govCases) {
       // No try/catch: a missing toAction case or a byte mismatch fails loudly.
       const action = toAction(

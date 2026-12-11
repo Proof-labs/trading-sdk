@@ -20,13 +20,11 @@ import {
   type DecodedAction,
   type DecodedAdminAction,
   type RetiredAdminAction,
-  type RetiredAuthoritySetUpdate,
   type CreateMarket,
   type SubmitOracleObservation,
   type ConfigureOraclePolicy,
   type GovernanceAction,
   type AdminAction,
-  type SetDepositLimit,
   type QuorumUpdateMarketFees,
   type MarketSettingsChange,
   type EmergencyAction,
@@ -240,16 +238,6 @@ describe("public barrel: governance surface", () => {
     // This does not run meaningfully at runtime (types are erased) — its
     // purpose is that `tsc` must resolve every imported type name from the
     // barrel, which fails the build if any stops being exported.
-    const depositLimit: SetDepositLimit = {
-      perDepositMaxMicroUsdc: 100n,
-      windowCapMicroUsdc: 150n,
-      windowSecs: 60,
-    };
-    const depositAction: AdminAction = {
-      kind: "SetDepositLimit",
-      value: depositLimit,
-    };
-    expect(depositAction.value).toBe(depositLimit);
     const change: MarketSettingsChange = {
       market: 1,
       maxOpenInterest: 35_000n,
@@ -606,7 +594,7 @@ function decodedAdminActionsNarrowWithoutCasts(
     const current: AdminAction = decoded;
     void current;
   } else {
-    const retired: RetiredAdminAction | RetiredAuthoritySetUpdate = decoded;
+    const retired: RetiredAdminAction = decoded;
     // @ts-expect-error the rejected branch is a retired action
     const submit: AdminAction = decoded;
     void retired;

@@ -2052,11 +2052,10 @@ export class ExchangeClient {
   }
 
   /**
-   * Read the engine's privileged authorization sets via the gateway proxy
-   * (`GET /v1/admin/authorities`): relayer, oracle, CEX composite, custody,
-   * market parameters and scheduled operations. An empty set means no signer
-   * holds that authority; a failed read throws, so it can never render as an
-   * empty set.
+   * Read the engine's oracle authority set via the gateway proxy
+   * (`GET /v1/admin/authorities`). An empty set means no signer holds that
+   * authority; a failed read throws, so it can never render as an empty
+   * set.
    */
   async queryAuthorities(): Promise<AuthoritiesSnapshot> {
     const json = await this.apiWireJson(
@@ -2490,8 +2489,9 @@ export class ExchangeClient {
     };
   }
 
-  /** Direct relayer deposits and custody-confirmed deposits, newest first.
-   * Returns a bounded merged head, not a cursor over the complete history. */
+  /** Bridge-confirmed deposits and the retired direct deposits still in
+   * history, newest first. Returns a bounded merged head, not a cursor over
+   * the complete history. */
   async queryHistoryDeposits(
     addressHex?: string,
     opts?: { fromMs?: number; toMs?: number; limit?: number },
@@ -2499,7 +2499,8 @@ export class ExchangeClient {
     return this.queryHistoryCashFlow("deposits", addressHex, opts);
   }
 
-  /** Direct relayer withdrawals and indexed custody events, newest first,
+  /** Bridge withdrawal events and the retired direct withdrawals still in
+   * history, newest first,
    * capped after merging each kind's first page. This is not withdrawal status:
    * ownerless confirmation events
    * are not indexed for the account. Use queryWithdrawal(id) for status.

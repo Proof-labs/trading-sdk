@@ -279,7 +279,6 @@ export const ACTION_TAG_BY_KIND: Record<DecodedAdminAction["kind"], number> = {
   ScheduleUpgrade: 14,
   CancelUpgrade: 15,
   SetWithdrawalLimit: 19,
-  SetDepositLimit: 28,
   SetLiquidationConfig: 17,
   SetOperatorReceiptRegistry: 20,
   PauseBridge: 32,
@@ -473,20 +472,13 @@ export function decodeAdminSignerRegistry(
 
 // The engine's six slots in wire order; `null` marks a retired list, which is
 // decoded (so a malformed slot still fails) and then dropped.
-const AUTHORITIES_FIELDS = [
-  "relayer",
-  "oracle",
-  null,
-  "custody",
-  null,
-  null,
-] as const;
+const AUTHORITIES_FIELDS = [null, "oracle", null, null, null, null] as const;
 
 /**
- * Decode the engine's six-field `AuthoritiesSnapshot`. Fails closed on any
+ * Decode the engine's six-field authorities response. Fails closed on any
  * other shape: a partially decoded set would present a missing authority as
- * an empty one. The retired composite-feeder, market-parameters and
- * scheduled-operations slots are validated and dropped.
+ * an empty one. The oracle list is the second slot; the five retired slots
+ * are validated and dropped.
  */
 export function decodeAuthoritiesSnapshot(raw: unknown): AuthoritiesSnapshot {
   const fields = toTuple(raw, "authorities", AUTHORITIES_FIELDS.length);

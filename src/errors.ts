@@ -187,11 +187,13 @@ export enum ExecErrorCode {
   LiquidationRefused = 111,
   // 112 was InvalidPlpConfig, retired with the engine's liquidity-provider
   // backstop; never reassigned.
-  InsuranceAccountWithdrawal = 113,
+  // 113 was InsuranceAccountWithdrawal, retired with the direct Withdraw it
+  // refused; never reassigned.
   InsuranceActionRefused = 114,
   LiquidationBatchTooManyOwners = 115,
   LiquidationBatchOverBudget = 116,
-  DepositLimitExceeded = 123,
+  // 123 was DepositLimitExceeded, retired with the direct Deposit it
+  // refused; never reassigned.
   EventPoolMismatch = 124,
   ConditionalLotOffUnderlyingGrid = 125,
   MarketReduceOnly = 130,
@@ -234,10 +236,10 @@ export enum ExecErrorCode {
   PayoutRecordedForAnotherWithdrawal = 154,
   MarketSettingsChanged = 155,
   PostOnlyNotResting = 156,
-  AuthorityDomainRetired = 157,
-  /** A direct `Deposit` or `Withdraw` on a chain with an operator receipt
-   *  registry: only bridge operator votes move money in and out. */
-  DirectCustodyClosed = 158,
+  // 157 was AuthorityDomainRetired, retired with the authority lists it
+  // named; never reassigned.
+  // 158 was DirectCustodyClosed, retired with the direct Deposit and
+  // Withdraw; never reassigned.
   /** A `ResolveEvent` for an event no `MarketOracle` rule decides: it
    *  settles only through the admin quorum's `SettleEvent` or `VoidEvent`. */
   EventSettlesByQuorum = 159,
@@ -638,11 +640,6 @@ const TABLE: Record<number, ExecErrorInfo> = {
     description:
       "A liquidation attempt was refused (a changed position, a malformed book or an unavailable reference) and kept no writes; the liquidation_failed event's refusal names why.",
   },
-  113: {
-    name: "InsuranceAccountWithdrawal",
-    description:
-      "Direct withdrawal names an insurance account; insurance cash leaves only through a governed insurance withdrawal.",
-  },
   114: {
     name: "InsuranceActionRefused",
     description:
@@ -657,11 +654,6 @@ const TABLE: Record<number, ExecErrorInfo> = {
     name: "LiquidationBatchOverBudget",
     description:
       "The owners a LiquidateAccounts batch names hold more positions together than its position budget; the batch is refused whole, so name fewer owners.",
-  },
-  123: {
-    name: "DepositLimitExceeded",
-    description:
-      "The Deposit would credit more than the governance-set deposit limits allow: either the per-deposit maximum, or the protocol-wide cap on deposits credited inside the rolling window.",
   },
   124: {
     name: "EventPoolMismatch",
@@ -801,16 +793,6 @@ const TABLE: Record<number, ExecErrorInfo> = {
     name: "PostOnlyNotResting",
     description:
       "A post-only order with IOC or FOK time in force: it may neither take nor rest, so it could never fill.",
-  },
-  157: {
-    name: "AuthorityDomainRetired",
-    description:
-      "UpdateAuthoritySet names a retired authority list (composite feeder, market parameters or scheduled operations). No action reads it; nothing was written.",
-  },
-  158: {
-    name: "DirectCustodyClosed",
-    description:
-      "A direct Deposit or Withdraw on a chain with an operator receipt registry, where only bridge operator votes move money. Deposit through the bridge; withdraw with WithdrawRequest.",
   },
   159: {
     name: "EventSettlesByQuorum",

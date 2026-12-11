@@ -266,16 +266,16 @@ const ACTION_CANCEL_ALL_SCOPED =
 const ACTION_CANCEL_ALL_UNSCOPED =
   "81b943616e63656c416c6c4f7264657273466f724163636f756e7492dc0014ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1ccc1c0";
 
-/** `AdminAction::UpdateAuthoritySet { domain: Custody, add: [B2×20], remove: [] }`
- *  and the `{ domain: Relayer, add: [], remove: [C3×20] }` twin — the
+/** `AdminAction::UpdateAuthoritySet { domain: Oracle, add: [B2×20], remove: [] }`
+ *  and the `{ domain: Oracle, add: [], remove: [C3×20] }` twin — the
  *  SDK's own `conformance/codec.ndjson` frozen tag-7 vectors
  *  (`propose_admin_action/update_authority_set_add` and `_remove`),
  *  generated from the real Rust core via `cargo run -p
  *  proof-trading-sdk-conformance --bin gen-vectors`. */
 const ACTION_UPDATE_AUTHORITY_SET_ADD =
-  "81b2557064617465417574686f7269747953657493a7437573746f647991dc0014ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb290";
+  "81b2557064617465417574686f7269747953657493a64f7261636c6591dc0014ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb2ccb290";
 const ACTION_UPDATE_AUTHORITY_SET_REMOVE =
-  "81b2557064617465417574686f7269747953657493a752656c617965729091dc0014ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3";
+  "81b2557064617465417574686f7269747953657493a64f7261636c659091dc0014ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3ccc3";
 
 const ACTION_ATTACH =
   "81b1417474616368436f6e646974696f6e616c995b0fcd238ccd0d06cd0683050200ce3b9aca00";
@@ -339,29 +339,33 @@ describe("decodeAdminAction", () => {
       decodeAdminAction(decodeVector(ACTION_UPDATE_AUTHORITY_SET_ADD)),
     ).toEqual({
       kind: "UpdateAuthoritySet",
-      value: { domain: "Custody", add: [addrOf(0xb2)], remove: [] },
+      value: { domain: "Oracle", add: [addrOf(0xb2)], remove: [] },
     });
     expect(
       decodeAdminAction(decodeVector(ACTION_UPDATE_AUTHORITY_SET_REMOVE)),
     ).toEqual({
       kind: "UpdateAuthoritySet",
-      value: { domain: "Relayer", add: [], remove: [addrOf(0xc3)] },
+      value: { domain: "Oracle", add: [], remove: [addrOf(0xc3)] },
     });
     expect(() =>
       decodeAdminAction({ UpdateAuthoritySet: ["NotADomain", [], []] }),
     ).toThrow(/unknown variant `NotADomain`/);
   });
 
-  it("decodes an UpdateAuthoritySet naming a retired list, never submittable", () => {
-    for (const domain of ["CexComposite", "MarketParams", "ScheduledOps"]) {
-      const retired = decodeAdminAction({
-        UpdateAuthoritySet: [domain, [new Array(20).fill(0xb2)], []],
-      });
-      expect(retired).toEqual({
-        kind: "UpdateAuthoritySet",
-        value: { domain, add: [addrOf(0xb2)], remove: [] },
-      });
-      expect(isSubmittableAdminAction(retired)).toBe(false);
+  it("refuses an UpdateAuthoritySet naming a retired list", () => {
+    // Lists 2 to 6 left the wire with protocol 20: they no longer decode.
+    for (const domain of [
+      "CexComposite",
+      "Relayer",
+      "Custody",
+      "MarketParams",
+      "ScheduledOps",
+    ]) {
+      expect(() =>
+        decodeAdminAction({
+          UpdateAuthoritySet: [domain, [new Array(20).fill(0xb2)], []],
+        }),
+      ).toThrow(new RegExp(`unknown variant \`${domain}\``));
     }
     const live = decodeAdminAction(
       decodeVector(ACTION_UPDATE_AUTHORITY_SET_ADD),
@@ -657,6 +661,20 @@ describe("byte-field validation", () => {
     );
   });
 
+  it("reads a stored UpdateAuthoritySet naming a retired list as action null", () => {
+    // Stored before protocol 20: the list left the wire, so the action no
+    // longer decodes, but the page still reads.
+    const raw = validProposalRaw();
+    raw[11] = 7;
+    raw[12] = {
+      UpdateAuthoritySet: ["Relayer", [], [new Array(20).fill(0xc3)]],
+    };
+    const info = decodeProposalDisplayInfo(raw);
+    expect(info.actionTag).toBe(7);
+    expect(info.action).toBeNull();
+    expect(info.actionError).toMatch(/unknown variant `Relayer`/);
+  });
+
   it("accepts the uncorrupted baseline", () => {
     // Guards the negative cases below: if the baseline itself threw, every
     // assertion here would pass for the wrong reason.
@@ -886,10 +904,11 @@ describe("decodeNodeVersion", () => {
 describe("decodeAuthoritiesSnapshot", () => {
   const addr = (b: number) => new Array(20).fill(b);
 
-  it("checks all six engine slots and drops the three retired lists", () => {
-    // Wire order: relayer, oracle, cex_composite, custody, market_params,
-    // scheduled_ops. The engine keeps the retired slots empty; they are
-    // non-empty here only to prove the slots are dropped.
+  it("checks all six engine slots and returns only the oracle list", () => {
+    // Wire order: five retired slots around the oracle list, second. From
+    // protocol 20 the engine keeps the retired slots empty; they are
+    // non-empty here, as an earlier node serves them, to prove they are
+    // dropped.
     const got = decodeAuthoritiesSnapshot([
       [addr(0xaa)],
       [addr(0xbb)],
@@ -898,17 +917,16 @@ describe("decodeAuthoritiesSnapshot", () => {
       [addr(0xee)],
       [addr(0xff)],
     ]);
-    expect(got).toEqual({
-      relayer: [addrOf(0xaa)],
-      oracle: [addrOf(0xbb)],
-      custody: [addrOf(0xdd)],
-    });
+    expect(got).toEqual({ oracle: [addrOf(0xbb)] });
   });
 
   it("still fails closed on a malformed retired slot", () => {
     expect(() =>
-      decodeAuthoritiesSnapshot([[], [], [new Array(19).fill(1)], [], [], []]),
-    ).toThrow(/retired\[2\]/);
+      decodeAuthoritiesSnapshot([[new Array(19).fill(1)], [], [], [], [], []]),
+    ).toThrow(/retired\[0\]/);
+    expect(() =>
+      decodeAuthoritiesSnapshot([[], [], [], [new Array(19).fill(1)], [], []]),
+    ).toThrow(/retired\[3\]/);
     expect(() =>
       decodeAuthoritiesSnapshot([[], [], [], [], [new Array(19).fill(1)], []]),
     ).toThrow(/retired\[4\]/);

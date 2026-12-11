@@ -1,6 +1,6 @@
 //! Wire-level newtypes for the byte fields of exchange action payloads.
 //!
-//! Every action payload struct (`PlaceOrder`, `Deposit`, …) wraps its
+//! Every action payload struct (`PlaceOrder`, `WithdrawRequest`, …) wraps its
 //! byte-array fields in one of these newtypes instead of using a bare
 //! `[u8; N]` / `Vec<u8>`. Two goals:
 //!
@@ -156,7 +156,7 @@ macro_rules! fixed_byte_newtype {
 
 fixed_byte_newtype! {
     /// 20-byte internal account address — `keccak256(pubkey)[12..]`.
-    /// Owners, relayer signers, fee-override accounts.
+    /// Owners, signers, fee-override accounts.
     Address, 20
 }
 

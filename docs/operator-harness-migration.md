@@ -20,6 +20,11 @@ The release that follows exchange#1632 (the relayer key retired) removed the sin
 through `ProposeAdminAction` with the admin actions of the same names, which
 name no signer.
 
+Protocol 20 (exchange#1681) removed the direct `Deposit` (0x05) and `Withdraw`
+(0x06): a harness credits an account through bridge operator votes
+(`VoteDeposit`, at the operator receipt registry's threshold) and withdraws
+with `WithdrawRequest`. The oracle list is the only authority list left.
+
 The TypeScript package root exports `CreateMarket`, `SubmitOracleObservation`
 and `ConfigureOraclePolicy`. Python exports the matching builders from
 `proof_trading_sdk`. These are privileged operator surfaces, not trader APIs.

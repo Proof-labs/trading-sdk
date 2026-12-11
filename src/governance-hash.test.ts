@@ -194,53 +194,23 @@ describe("adminProposalContentHash (engine golden vectors)", () => {
     // Struct variant with an externally-tagged bare-string domain and two
     // address-array fields — the shapes `CancelAllOrdersForAccount` above
     // doesn't exercise (a plain enum-name string, and `Vec<Address>`).
+    // The expected value comes from exchange-wire's own
+    // `codec::admin_proposal_content_hash` at the pinned revision; the
+    // Python suite pins the identical constant.
     const removed = adminProposalContentHash({
       ...goldenContext(),
       action: {
         kind: "UpdateAuthoritySet",
         value: {
-          domain: "Relayer",
+          domain: "Oracle",
           add: [],
           remove: [new Uint8Array(20).fill(0xc3)],
         },
       },
     });
     expect(bytesToHex(removed)).toBe(
-      "a4f4828d828c4e3e5f50ea883568e63b21d49c620f4848542dec498a292b847d",
+      "e66517c7ca47835ea37ebe9d540bfc1687d78484876c68d7525441ce6a732e26",
     );
-  });
-
-  it("still hashes an UpdateAuthoritySet naming a retired list", () => {
-    // A pending proposal naming a retired list must still hash, so an admin
-    // can verify and reject it. Python pins the same values.
-    const cases = [
-      {
-        domain: "CexComposite" as const,
-        add: [new Uint8Array(20).fill(0xb2)],
-        remove: [],
-        hash: "c1a08060eea60d4f64a05d0660593871de7860757b87290fcbf47ff4029b6ce5",
-      },
-      {
-        // Retired with the single-key market settings (release 18.0).
-        domain: "MarketParams" as const,
-        add: [new Uint8Array(20).fill(0xb2)],
-        remove: [],
-        hash: "9f344b099fd7771f04d62f186595a5d58165463dcc638adcef71be9c35ea889f",
-      },
-      {
-        domain: "ScheduledOps" as const,
-        add: [],
-        remove: [new Uint8Array(20).fill(0xc3)],
-        hash: "edcf4d95670bed907cc111554e2914798d98c60a7d9e65d4421826f23bd3e1f1",
-      },
-    ];
-    for (const { domain, add, remove, hash } of cases) {
-      const got = adminProposalContentHash({
-        ...goldenContext(),
-        action: { kind: "UpdateAuthoritySet", value: { domain, add, remove } },
-      });
-      expect(bytesToHex(got)).toBe(hash);
-    }
   });
 
   it("reproduces the SetMarginOffsetPolicy hash bit-for-bit", () => {

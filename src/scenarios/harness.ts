@@ -7,6 +7,7 @@
  * reimplementing exchange logic. Every user is a fresh random keypair so
  * scenarios don't collide on nonces or CometBFT's tx cache.
  */
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Decoder } from "@msgpack/msgpack";
@@ -14,12 +15,14 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
 import { rejectFloats } from "../codec.js";
 import { ready } from "../wasm-loader.js";
 import { ExchangeClient } from "../client.js";
+import { signVoteDeposit } from "../bridge.js";
 import { pacedTransport } from "./pacing.js";
 import {
   generateKeypair,
   pubkeyToOwner,
   ownerToHex,
   hexToBytes,
+  sign,
 } from "../crypto.js";
 import { Side } from "../types.js";
 import type {
@@ -29,6 +32,7 @@ import type {
   MarketConfig,
   Orderbook,
   PositionInfo,
+  TxResult,
 } from "../types.js";
 import { governance, type Governance } from "./governance.js";
 import { oracleRelay, type OracleRelay } from "./oracle-relay.js";
@@ -55,11 +59,11 @@ export interface SeedWorldOptions {
   users?: readonly string[];
   /** Override starting balance (microUSDC). Default is $100k. */
   seedBalance?: bigint;
-  /** Hex-encoded relayer private key (Ed25519). The relayer signs
-   *  Deposit / Withdraw flows. Required for any scenario that funds
-   *  users (engine handle_deposit gates on the relayer allowlist —
-   *  audit B1 / 2026-04-23). */
-  relayerPrivateKey?: string;
+  /** Hex Ed25519 keys of bridge operators on the chain's operator receipt
+   *  registry. Their `VoteDeposit` votes credit every deposit the harness
+   *  makes, as a bridge deposit is credited, so any scenario that funds
+   *  users needs at least the registry's threshold of them. */
+  operatorPrivateKeys?: readonly string[];
   /** Hex Ed25519 key of the oracle policy's primary source. */
   oraclePrivateKey?: string;
   /** Hex Ed25519 key of the oracle policy's fallback source. */
@@ -75,7 +79,10 @@ export function envWorldOptions(): SeedWorldOptions {
   const env = process.env;
   return {
     gatewayUrl: env.GATEWAY_URL,
-    relayerPrivateKey: env.RELAYER_PRIVATE_KEY,
+    operatorPrivateKeys:
+      env.RECEIPT_COSIGNER_PRIVATE_KEY && env.BRIDGE_OPERATOR_PRIVATE_KEY
+        ? [env.RECEIPT_COSIGNER_PRIVATE_KEY, env.BRIDGE_OPERATOR_PRIVATE_KEY]
+        : undefined,
     oraclePrivateKey: env.ORACLE_PRIVATE_KEY,
     fallbackOraclePrivateKey: env.FALLBACK_ORACLE_PRIVATE_KEY,
     relayBin: env.F16_RELAY_BIN,
@@ -92,7 +99,8 @@ export function canCreatePerps(): boolean {
   const relay = env.F16_RELAY_BIN;
   return Boolean(
     env.RPC_URL &&
-    env.RELAYER_PRIVATE_KEY &&
+    env.RECEIPT_COSIGNER_PRIVATE_KEY &&
+    env.BRIDGE_OPERATOR_PRIVATE_KEY &&
     env.ORACLE_PRIVATE_KEY &&
     env.FALLBACK_ORACLE_PRIVATE_KEY &&
     env.ADMIN1_PRIVATE_KEY &&
@@ -182,7 +190,7 @@ export interface World {
   /** Execute an admin action through the two-member multisig. */
   govern(action: AdminAction, label: string): Promise<void>;
 
-  /** Credit `amount` (microUSDC) to a user through a relayer deposit. */
+  /** Credit `amount` (microUSDC) to a user through bridge operator votes. */
   deposit(user: string, amount: bigint): Promise<void>;
 
   /** Poll until every named user is flat on `market`; throws after `timeoutMs`. */
@@ -203,35 +211,22 @@ export interface World {
  * Boot a world with canonical users funded to the seed balance.
  *
  * Assumes the node is running on RPC_URL (default localhost:26657) and
- * seeded with markets (scripts/seed.ts). Funding happens via the
- * relayer key: the engine's `handle_deposit` requires the signer to
- * be on the relayer allowlist (audit B1 / 2026-04-23). The harness
- * therefore needs `relayerPrivateKey` for any test that funds users.
- * Read-only scenarios (e.g. orderbook query smoke tests) can omit it.
+ * seeded with markets (scripts/seed.ts). Funding happens through bridge
+ * operator votes (`VoteDeposit`), the only way an account is credited, so
+ * the harness needs `operatorPrivateKeys` for any test that funds users.
+ * Read-only scenarios (e.g. orderbook query smoke tests) can omit them.
  */
 export async function seedWorld(opts: SeedWorldOptions = {}): Promise<World> {
   const gatewayUrl = opts.gatewayUrl ?? "http://127.0.0.1:9080";
   const names = opts.users ?? USER_NAMES;
   const seedBalance = opts.seedBalance ?? SEED_BALANCE_MICRO_USDC;
 
-  // Build the relayer client BEFORE provisioning users so it can sign
-  // deposits for them. Eager construction also catches a missing or
-  // malformed key at world-init rather than mid-test.
-  let relayerClient: ExchangeClient | null = null;
-  let relayerAddress: Uint8Array | null = null;
-  if (opts.relayerPrivateKey) {
-    relayerClient = new ExchangeClient({
-      gatewayUrl,
-      httpTransport: pacedTransport,
-    });
-    const privBytes = hexToBytes(opts.relayerPrivateKey);
-    relayerClient.setPrivateKey(privBytes);
-    relayerClient.setUnsafeFastSubmit(true);
-    relayerAddress = relayerClient.getAddress();
-    if (!relayerAddress) {
-      throw new Error("scenarios harness: failed to derive relayer address");
-    }
-  }
+  // Build the operator clients BEFORE provisioning users so they can vote
+  // deposits for them. Eager construction also catches a malformed key at
+  // world-init rather than mid-test.
+  const voters = opts.operatorPrivateKeys?.length
+    ? depositVoters(gatewayUrl, opts.operatorPrivateKeys)
+    : null;
 
   let relay: OracleRelay | null = null;
   if (opts.oraclePrivateKey && opts.fallbackOraclePrivateKey) {
@@ -251,13 +246,7 @@ export async function seedWorld(opts: SeedWorldOptions = {}): Promise<World> {
 
   const users: Record<string, User> = {};
   for (const name of names) {
-    users[name] = await createUser(
-      name,
-      gatewayUrl,
-      seedBalance,
-      relayerClient,
-      relayerAddress,
-    );
+    users[name] = await createUser(name, gatewayUrl, seedBalance, voters);
   }
 
   // Query client (no key — just for read endpoints).
@@ -385,13 +374,12 @@ export async function seedWorld(opts: SeedWorldOptions = {}): Promise<World> {
     deposit: async (user, amount) => {
       const u = users[user];
       if (!u) throw new Error(`unknown user: ${user}`);
-      if (!relayerClient || !relayerAddress) {
-        throw new Error("world.deposit: pass relayerPrivateKey to seedWorld()");
+      if (!voters) {
+        throw new Error(
+          "world.deposit: pass operatorPrivateKeys to seedWorld()",
+        );
       }
-      const r = await relayerClient.submitTxCommit({
-        type: "Deposit",
-        data: { owner: u.address, amount, signer: relayerAddress },
-      });
+      const r = await voters.credit(u.address, amount);
       if (r.code !== 0) {
         throw new Error(
           `deposit to ${user} failed: code=${r.code} log=${r.log ?? ""}`,
@@ -425,26 +413,110 @@ export async function seedWorld(opts: SeedWorldOptions = {}): Promise<World> {
   };
 }
 
+/** Credits accounts the way a bridge deposit is credited. */
+interface DepositVoters {
+  /** The registry's threshold of operators each vote one `VoteDeposit` for
+   *  the same observed transfer, under a fresh random Solana signature.
+   *  Returns the first refused vote, or the vote that reached the
+   *  threshold; throws when that vote credited nothing. */
+  credit(owner: Uint8Array, amount: bigint): Promise<TxResult>;
+}
+
+/**
+ * The chain credits votes only once the admin quorum has set
+ * `SetDepositReceiptLimit` (proof-integration's fresh stack sets it);
+ * until then it queues every agreed deposit and `credit` throws.
+ */
+function depositVoters(
+  gatewayUrl: string,
+  privateKeysHex: readonly string[],
+): DepositVoters {
+  const operators = privateKeysHex.map((hex) => {
+    const secretKey = hexToBytes(hex);
+    const client = new ExchangeClient({
+      gatewayUrl,
+      httpTransport: pacedTransport,
+    });
+    client.setPrivateKey(secretKey);
+    client.setUnsafeFastSubmit(true);
+    return { secretKey, client };
+  });
+  const reader = operators[0]!.client;
+
+  return {
+    async credit(owner, amount) {
+      await reader.ready();
+      const chainId = reader.getChainId();
+      if (!chainId) throw new Error("deposit vote: no chain id resolved");
+      // The registry's epoch and deployment id are part of each signed
+      // vote, and a rotation moves them, so read it for every credit.
+      const registry = await reader.queryBridgeRegistry();
+      if (registry.threshold < 1 || operators.length < registry.threshold) {
+        throw new Error(
+          `deposit vote: ${operators.length} operator keys cannot reach ` +
+            `registry epoch ${registry.epoch}'s threshold of ${registry.threshold}`,
+        );
+      }
+      // Signed at the latest committed block's time, never the wall clock,
+      // which runs ahead of block time.
+      const block = (await reader.getBlock()) as {
+        block?: { header?: { time?: unknown } };
+      };
+      const time = block.block?.header?.time;
+      const signedAtMs = typeof time === "string" ? Date.parse(time) : NaN;
+      if (!Number.isFinite(signedAtMs)) {
+        throw new Error(`deposit vote: latest block has no time (${time})`);
+      }
+      const deposit = {
+        owner,
+        amountMicroUsdc: amount,
+        solanaTxSig: new Uint8Array(randomBytes(64)),
+        locator: null,
+      };
+      const binding = {
+        deploymentId: registry.deploymentId,
+        chainId,
+        registryEpoch: registry.epoch,
+        signedAtMs: BigInt(signedAtMs),
+      };
+      let last: TxResult | null = null;
+      for (const op of operators.slice(0, registry.threshold)) {
+        const data = await signVoteDeposit(
+          (message) => sign(op.secretKey, message),
+          deposit,
+          binding,
+        );
+        last = await op.client.submitTxCommit({ type: "VoteDeposit", data });
+        if (last.code !== 0) return last;
+      }
+      if (!last?.events?.some((e) => e.type === "deposit_confirmed")) {
+        const events = (last?.events ?? []).map((e) => e.type).join(", ");
+        throw new Error(
+          `deposit vote: the threshold vote credited nothing (events: ${events || "none"}); ` +
+            "is SetDepositReceiptLimit set and open?",
+        );
+      }
+      return last;
+    },
+  };
+}
+
 /**
  * Construct a funded user against the live node. The steps:
  *
  *   1. Generate a fresh keypair. Fresh = no nonce history, no open orders.
  *   2. Wire the key into an `ExchangeClient` and sync its nonce (0 for a
  *      brand-new account).
- *   3. Submit a self-signed Deposit for the seed balance. Dev-mode engine
- *      accepts this because signer == owner. In production deposits are
- *      credited by bridge operator votes (VoteDeposit), which a chain
- *      with an operator registry requires (a direct Deposit is refused
- *      there with code 158); scenario tests do not need that path.
- *   4. Wait for the Deposit to commit (submitTxCommit blocks until
+ *   3. Credit the seed balance through bridge operator votes
+ *      (`VoteDeposit`), as a bridge deposit is credited.
+ *   4. Wait for the crediting vote to commit (submitTxCommit blocks until
  *      inclusion). After this the user is fully usable.
  */
 async function createUser(
   name: string,
   gatewayUrl: string,
   seedBalance: bigint,
-  relayerClient: ExchangeClient | null,
-  relayerAddress: Uint8Array | null,
+  voters: DepositVoters | null,
 ): Promise<User> {
   const { privateKey, publicKey } = generateKeypair();
   const address = pubkeyToOwner(publicKey);
@@ -459,22 +531,16 @@ async function createUser(
   // background check so scenario assertions use submitTxCommit directly.
   client.setUnsafeFastSubmit(true);
 
-  // Fund via relayer-signed Deposit. The engine rejects it with code 13
-  // (UnauthorizedSigner) unless the envelope signer is custody-authorized
-  // (the relayer list through its fallback), and with code 158
-  // (DirectCustodyClosed) on a chain with an operator receipt registry.
-  if (!relayerClient || !relayerAddress) {
+  if (!voters) {
     throw new Error(
-      `scenario harness: cannot fund ${name} without a relayerPrivateKey. ` +
-        "Pass `{ relayerPrivateKey: '<hex>' }` to seedWorld() or set the " +
-        "RELAYER_PRIVATE_KEY env var. Read-only scenarios can pass " +
-        "`seedBalance: 0n` to skip the deposit step (not yet implemented).",
+      `scenario harness: cannot fund ${name} without bridge operator keys. ` +
+        "Pass `{ operatorPrivateKeys: ['<hex>', …] }` to seedWorld() or set " +
+        "RECEIPT_COSIGNER_PRIVATE_KEY and BRIDGE_OPERATOR_PRIVATE_KEY. " +
+        "Read-only scenarios can pass `seedBalance: 0n` to skip the deposit " +
+        "step (not yet implemented).",
     );
   }
-  const depositResult = await relayerClient.submitTxCommit({
-    type: "Deposit",
-    data: { owner: address, amount: seedBalance, signer: relayerAddress },
-  });
+  const depositResult = await voters.credit(address, seedBalance);
   if (depositResult.code !== 0) {
     throw new Error(
       `scenario harness: failed to fund ${name} (code=${depositResult.code}, log=${depositResult.log})`,

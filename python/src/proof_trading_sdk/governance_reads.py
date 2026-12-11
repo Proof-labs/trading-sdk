@@ -12,13 +12,11 @@ from proof_trading_sdk.errors import CodecError
 
 @dataclass(frozen=True)
 class AuthoritiesSnapshot:
-    """The live authority sets. The engine's retired composite-feeder,
-    market-parameters and scheduled-operations slots are decoded and
+    """The oracle authority set. The engine's response keeps five retired
+    slots around it, empty from protocol 20; they are validated and
     dropped."""
 
-    relayer: list[bytes]
     oracle: list[bytes]
-    custody: list[bytes]
 
 
 @dataclass(frozen=True)
@@ -75,11 +73,7 @@ def decode_authorities_snapshot(value: t.Any) -> AuthoritiesSnapshot:
         raw = _native.decode_authorities(_payload(value))
     except ValueError as err:
         raise CodecError("invalid authority snapshot") from err
-    return AuthoritiesSnapshot(
-        relayer=raw["relayer"],
-        oracle=raw["oracle"],
-        custody=raw["custody"],
-    )
+    return AuthoritiesSnapshot(oracle=raw["oracle"])
 
 
 def decode_liquidation_config_info(value: t.Any) -> LiquidationConfigInfo:

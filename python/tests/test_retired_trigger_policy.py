@@ -91,20 +91,18 @@ def test_typed_builders_recheck_mutated_actions_before_encoding(tag, fields, pay
     ({'UnpauseBridge': {}, 'SetTriggerMarketConfig': {}}, False),
     ({1: {}}, False),
     (None, False),
-    ({'UpdateAuthoritySet': {'domain': 'Custody', 'add': [], 'remove': []}}, True),
-    ({'UpdateAuthoritySet': {'domain': 'CexComposite', 'add': [], 'remove': []}}, False),
-    ({'UpdateAuthoritySet': {'domain': 'MarketParams', 'add': [], 'remove': []}}, False),
-    ({'UpdateAuthoritySet': {'domain': 'ScheduledOps', 'add': [], 'remove': []}}, False),
+    ({'UpdateAuthoritySet': {'domain': 'Oracle', 'add': [], 'remove': []}}, True),
 ])
 def test_public_admin_guard(action, expected):
     assert sdk.is_submittable_admin_action(action) is expected
 
 
-@pytest.mark.parametrize('domain', ['CexComposite', 'MarketParams', 'ScheduledOps'])
-def test_retired_authority_list_cannot_be_proposed(domain):
+@pytest.mark.parametrize('domain', ['CexComposite', 'Relayer', 'Custody', 'MarketParams', 'ScheduledOps'])
+def test_retired_authority_list_no_longer_encodes(domain):
+    # Lists 2 to 6 left the wire: a proposal naming one cannot be built.
     action = {'UpdateAuthoritySet': {'domain': domain, 'add': [bytes([0xB2] * 20)], 'remove': []}}
-    with pytest.raises(ValueError, match='retired authority list'):
-        actions._require_submittable_admin_action(action)
+    with pytest.raises(ValueError):
+        actions.encode_action(sdk.ProposeAdminAction(proposer=bytes(20), registry_version=1, action=action))
 
 
 @pytest.mark.parametrize('tag,fields,payload', retired_cases())

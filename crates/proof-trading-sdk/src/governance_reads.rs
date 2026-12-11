@@ -3,7 +3,8 @@
 use std::io::Cursor;
 
 use proof_wire::liquidation_config::{LiquidationConfig, LiquidationConfigSequence};
-pub use proof_wire::query::AuthoritiesSnapshot;
+use proof_wire::query::AuthoritiesSnapshot;
+pub use proof_wire::query_v2::{Address, Authorities};
 
 pub const MAX_GOVERNANCE_READ_BYTES: usize = 1024 * 1024;
 pub const MAX_AUTHORITY_SET_ENTRIES: usize = 4096;
@@ -34,8 +35,10 @@ fn valid_address(value: &rmpv::Value) -> bool {
     }
 }
 
-/// Six authority sets; an empty set is a real decoded fact, never an error fallback.
-pub fn decode_authorities(bytes: &[u8]) -> Result<AuthoritiesSnapshot, &'static str> {
+/// The oracle authority set from the engine's six-slot authorities read. Every
+/// slot is validated; the five retired slots are dropped. An empty oracle set
+/// is a real decoded fact, never an error fallback.
+pub fn decode_authorities(bytes: &[u8]) -> Result<Authorities, &'static str> {
     let value = raw(bytes)?;
     for set in tuple(&value, 6)? {
         let entries = set
@@ -46,7 +49,11 @@ pub fn decode_authorities(bytes: &[u8]) -> Result<AuthoritiesSnapshot, &'static 
             return Err("invalid authority address");
         }
     }
-    rmp_serde::from_slice(bytes).map_err(|_| "invalid authority fields")
+    let snapshot: AuthoritiesSnapshot =
+        rmp_serde::from_slice(bytes).map_err(|_| "invalid authority fields")?;
+    Ok(Authorities {
+        oracle: snapshot.oracle.into_iter().map(|a| Address(a.0)).collect(),
+    })
 }
 
 /// The engine's stored pair wraps canonical sequence/config types. Configs

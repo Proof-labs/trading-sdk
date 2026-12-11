@@ -177,11 +177,13 @@ define_error_kinds! {
     // Code 101 is unassigned on the wire.
     // 112 was InvalidPlpConfig, retired with the engine's liquidity-provider
     // backstop; never reassigned.
-    113 => InsuranceAccountWithdrawal ~ "Direct withdrawal names an insurance account; insurance cash leaves only through a governed insurance withdrawal.",
+    // 113 was InsuranceAccountWithdrawal, retired with the direct Withdraw it
+    // refused; never reassigned.
     114 => InsuranceActionRefused ~ "Governed insurance action is undecodable, not canonical, not permitted for an insurance account, or not owned by the pool's insurance account.",
     115 => LiquidationBatchTooManyOwners ~ "LiquidateAccounts names more owners than one batch may; split the owners across batches.",
     116 => LiquidationBatchOverBudget ~ "The owners a LiquidateAccounts batch names hold more positions together than its position budget; the batch is refused whole, so name fewer owners.",
-    123 => DepositLimitExceeded ~ "The Deposit would credit more than the governance-set deposit limits allow: either the per-deposit maximum, or the protocol-wide cap on deposits credited inside the rolling window.",
+    // 123 was DepositLimitExceeded, retired with the direct Deposit it
+    // refused; never reassigned.
     124 => EventPoolMismatch ~ "AttachConditional names an underlying whose insurance pool differs from the event's; an event and its conditionals share one pool.",
     125 => ConditionalLotOffUnderlyingGrid ~ "A lot_size change would leave an unresolved event's conditional lot not a multiple of its underlying perpetual's lot.",
     // Market status.
@@ -212,8 +214,10 @@ define_error_kinds! {
     154 => PayoutRecordedForAnotherWithdrawal ~ "The Squads payout (vault, transaction index) already settled another withdrawal Paid; one payout settles one withdrawal, so this payout record or Paid vote is refused.",
     155 => MarketSettingsChanged ~ "A quorum UpdateMarketFees names a settings sequence its market is not at, as when the settings changed after the proposal was made. Re-read the market's settings_sequence and propose the change again.",
     156 => PostOnlyNotResting ~ "A post-only order with IOC or FOK time in force: it may neither take nor rest, so it could never fill.",
-    157 => AuthorityDomainRetired ~ "UpdateAuthoritySet names a retired authority list (composite feeder, market parameters or scheduled operations). No action reads it; nothing was written.",
-    158 => DirectCustodyClosed ~ "A direct Deposit or Withdraw on a chain with an operator receipt registry, where only bridge operator votes move money. Deposit through the bridge; withdraw with WithdrawRequest.",
+    // 157 was AuthorityDomainRetired, retired with the authority lists it
+    // named; never reassigned.
+    // 158 was DirectCustodyClosed, retired with the direct Deposit and
+    // Withdraw; never reassigned.
     159 => EventSettlesByQuorum ~ "ResolveEvent for an event no MarketOracle rule decides. Settle it through the admin quorum's SettleEvent or VoidEvent.",
     255 => InternalError                ~ "Catch-all for unexpected runtime failures (panics caught by the FFI boundary, etc.). Treat as a server bug.",
 }
@@ -516,9 +520,6 @@ mod exec_error_meaning_tests {
             ExecError::LiquidationRefused(
                 crate::liquidation_report::LiquidationRefusal::PositionMismatch,
             ),
-            ExecError::InsuranceAccountWithdrawal {
-                pool_id: crate::types::InsurancePoolId(1),
-            },
             ExecError::InsuranceActionRefused {
                 pool_id: crate::types::InsurancePoolId(1),
                 reason: crate::types::InsuranceActionRefusal::WrongOwner,
@@ -589,24 +590,19 @@ mod exec_error_meaning_tests {
                 predecessor: MarketSettingsSequence(0),
                 stored: MarketSettingsSequence(1),
             },
-            ExecError::DirectCustodyClosed,
             ExecError::EventSettlesByQuorum {
                 event_id: crate::types::EventId(0),
             },
         ]
     }
 
-    /// Code 13 names a signer off the action's key list, codes 158 and 159 decode
-    /// to their own kinds with the wire's meaning, and the retired codes 70
-    /// and 76 decode to nothing.
+    /// Code 13 names a signer off the action's key list, code 159 decodes to
+    /// its own kind with the wire's meaning, and the retired codes 70, 76,
+    /// 113, 123, 157 and 158 decode to nothing.
     #[test]
-    fn code_13_and_codes_158_and_159_match_the_wire() {
+    fn code_13_and_code_159_match_the_wire() {
         let pairs = [
             (ExecError::UnauthorizedSigner, ErrorKind::UnauthorizedSigner),
-            (
-                ExecError::DirectCustodyClosed,
-                ErrorKind::DirectCustodyClosed,
-            ),
             (
                 ExecError::EventSettlesByQuorum {
                     event_id: crate::types::EventId(7),
@@ -619,9 +615,8 @@ mod exec_error_meaning_tests {
             assert_eq!(kind.meaning(), e.meaning());
         }
         assert_eq!(ErrorKind::UnauthorizedSigner.code(), 13);
-        assert_eq!(ErrorKind::DirectCustodyClosed.code(), 158);
         assert_eq!(ErrorKind::EventSettlesByQuorum.code(), 159);
-        for retired in [70, 76] {
+        for retired in [70, 76, 113, 123, 157, 158] {
             assert_eq!(ErrorKind::from_code(retired), None);
         }
     }
@@ -846,7 +841,9 @@ mod exec_error_meaning_tests {
     /// sub-account switch), 91 and 128 (the retired payout lease), 101
     /// (unassigned), 112 (the retired PLP configuration), 117-122, 126-127,
     /// 129 and 152 (unassigned on the wire), 70 and 76 (retired with the
-    /// single-key admin routes and the single-signer bridge terminals).
+    /// single-key admin routes and the single-signer bridge terminals), 113,
+    /// 123 and 158 (retired with the direct Deposit and Withdraw) and 157
+    /// (retired with the authority lists it named).
     /// Catches the case where a code is reserved by the mirrored engine error
     /// enum but no SDK classification maps to it.
     #[test]
@@ -855,7 +852,7 @@ mod exec_error_meaning_tests {
         codes.sort();
         codes.dedup();
         let expected: Vec<u32> = (1u32..=159)
-            .filter(|c| !matches!(c, 24 | 25 | 30 | 31 | 36 | 41 | 70 | 76 | 78..=81 | 90 | 91 | 101 | 112 | 117..=122 | 126..=129 | 152))
+            .filter(|c| !matches!(c, 24 | 25 | 30 | 31 | 36 | 41 | 70 | 76 | 78..=81 | 90 | 91 | 101 | 112 | 113 | 117..=123 | 126..=129 | 152 | 157 | 158))
             .chain(std::iter::once(255))
             .collect();
         assert_eq!(
