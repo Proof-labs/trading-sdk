@@ -25,6 +25,12 @@ TypeScript and Python account-v2 tests share these exact bytes.
 mixed-version gateway rollouts. Retire its adapter and fixture once every
 supported gateway serves the account response with `orders`.
 
+`financial-state-v2.hex` pins proof-wire's named encoding of a
+`query_v2::FinancialState` (`GET /v2/financial/state`): one account with a
+stored `fee_override_seq`, one with nil. The Rust test checks the bytes equal
+`query_v2::encode` of the expected view; the TypeScript and Python tests share
+them and drop the key to stand in for an older node.
+
 ## Layout
 
 ```

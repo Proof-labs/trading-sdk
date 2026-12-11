@@ -58,6 +58,7 @@ import {
   type TriggerExecutionResult,
   type MarketStatus,
   type MarketStatusReading,
+  type FeeOverrideSeqRead,
   type MarketView,
   type EventView,
   type MarketsSnapshotView,
@@ -619,3 +620,13 @@ describe("public barrel: deposit address errors", () => {
     expect(barrel.isDepositAddressErrorCode("Paused")).toBe(true);
   });
 });
+
+// Compile-time: the seq cannot be read until `reported` says the node sent it,
+// so "not reported" never collapses into "never set" through `?? 0n`.
+function feeOverrideSeqNeedsReported(read: FeeOverrideSeqRead): bigint {
+  // @ts-expect-error `seq` exists only once `reported` is true
+  void read.seq;
+  if (!read.reported) throw new Error("node did not report the seq");
+  return (read.seq ?? 0n) + 1n;
+}
+void feeOverrideSeqNeedsReported;
