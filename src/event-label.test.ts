@@ -1334,7 +1334,7 @@ describe("checkEventQuestion: a new event's question (WebAdmin)", () => {
     });
   });
 
-  it("refuses a bare day-sized number after `or` (#583)", () => {
+  it("refuses a bare day-sized number after `or`", () => {
     expect(check("Will BTC be above $80,000 or 25 on Dec. 31?")).toEqual({
       ok: false,
       refusal: { kind: "Or", word: "or" },
@@ -1352,6 +1352,9 @@ describe("checkEventQuestion: a new event's question (WebAdmin)", () => {
       ok: false,
       refusal: { kind: "Or", word: "or" },
     });
+    expect(
+      check("Will BTC be above $80,000 on Dec. 31 and 25 contracts trade?"),
+    ).toEqual({ ok: false, refusal: { kind: "Or", word: "and" } });
   });
 
   it("compares the number exactly, without floats", () => {
@@ -1608,7 +1611,7 @@ describe("event label: rule 5 and DATE", () => {
     ).toBe("BTC|>100K|DEC31");
   });
 
-  it("reads a number after `or` / `and` as a date only in a date phrase (#583)", () => {
+  it("reads a number after `or` / `and` as a date only in a date phrase", () => {
     for (const q of [
       "Will BTC be above $100,000 or 25 on Dec. 31?",
       "Will BTC be above $100,000 and 25 on Dec. 31?",
@@ -1616,6 +1619,8 @@ describe("event label: rule 5 and DATE", () => {
       "Will ETH hit $10K or 30 by June 30, 2027?",
       "Will BTC be between $80,000 and $90,000 or 25 on Dec. 31?",
       "Will BTC be above $100,000 by the end of 2026 or 25?",
+      "Will BTC be above $100,000 on Dec. 31 and 25 contracts trade?",
+      "Will BTC be above $100,000 or at 25 on Dec. 31?",
     ]) {
       expect(derive(SPEC_INITIAL, q, "2026-12-31T21:00Z")).toMatchObject({
         ok: false,
@@ -1626,6 +1631,14 @@ describe("event label: rule 5 and DATE", () => {
       ["Will BTC be above $100,000 on Dec. 30 or 31, 2026?", "BTC|>100K|DEC31"],
       [
         "Will BTC be above $100,000 on 30 or 31 December 2026?",
+        "BTC|>100K|DEC31",
+      ],
+      [
+        "Will BTC be above $100,000 on 30 or 31 of December 2026?",
+        "BTC|>100K|DEC31",
+      ],
+      [
+        "Will BTC be above $100,000 on 29 or 30 or 31 December 2026?",
         "BTC|>100K|DEC31",
       ],
       [
