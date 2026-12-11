@@ -16,10 +16,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   TypeScript `queryFinancialStateV2(selection)` returns `FinancialStateView`
   with `feeOverrideSeq`; Python `financial_state_v2(markets, owners)`; Rust
   `query::decode_financial_state`. A nil seq means none was accepted; a node
-  that predates the field omits it, and the key is then left out
-  (`feeOverrideSeq` undefined in TypeScript, no `fee_override_seq` key in
-  Python, `false` as the second value in Rust). The version 1 read is
-  unchanged.
+  that predates the field omits it, and the SDKs say so (`feeOverrideSeq` is
+  the `FeeOverrideSeqRead` union `{ reported: true, seq }` or
+  `{ reported: false }` in TypeScript, no `fee_override_seq` key in Python,
+  `false` as the second value in Rust). The version 1 read is unchanged.
 - **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
   `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
   `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is

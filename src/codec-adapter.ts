@@ -1217,7 +1217,7 @@ export function accountViewFromWasm(value: unknown): AccountView {
 
 /** The version 2 financial read (`ReadKind.FinancialStateV2`). Rust owns
  * decoding and validation; this only renames. Each account's `feeOverrideSeq`
- * is left out when the node did not report it. */
+ * is `{ reported: false }` when the node did not report it. */
 export function financialStateViewFromWasm(value: unknown): FinancialStateView {
   const { state, fee_override_seq_reported: reported } = value as {
     state: WasmRecord;
@@ -1254,9 +1254,9 @@ export function financialStateViewFromWasm(value: unknown): FinancialStateView {
           entryCost: p.entry_cost as bigint,
           pendingFunding: p.pending_funding as bigint,
         })),
-        ...(reported
-          ? { feeOverrideSeq: viewOptional<bigint>(a.fee_override_seq) }
-          : {}),
+        feeOverrideSeq: reported
+          ? { reported: true, seq: viewOptional<bigint>(a.fee_override_seq) }
+          : { reported: false },
       };
     }),
     markets: (state.markets as WasmRecord[]).map((m): MarketLedger => ({

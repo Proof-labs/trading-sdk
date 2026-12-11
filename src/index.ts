@@ -555,6 +555,7 @@ export {
   type FinancialMarketState,
   type FinancialStateView,
   type AccountLedger,
+  type FeeOverrideSeqRead,
   type MarketLedger,
   type LedgerPosition,
 } from "./financial-state.js";

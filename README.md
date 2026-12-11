@@ -23,9 +23,11 @@ comparisons; the method does not claim a historical-height query parameter.
 
 `queryFinancialStateV2({ markets, owners })` reads `GET /v2/financial/state`:
 the same selection, keyed by field name, with each account's `feeOverrideSeq`,
-the highest seq a quorum `SetAccountFeeOverride` has accepted (`null` when none
-was). A new proposal must name a higher seq. The field is left out when the node
-predates it. Python: `financial_state_v2(markets, owners)`.
+the highest seq a quorum `SetAccountFeeOverride` has accepted. A new proposal
+must name a higher seq. It is `{ reported: true, seq }` (`seq` is `null` when
+none was accepted) or `{ reported: false }` when the node predates the field, so
+"never set" and "not reported" cannot be read as the same value. Python:
+`financial_state_v2(markets, owners)`.
 
 `queryAccountV2(ownerHex?)` reads map-encoded valuation, including exact
 `valuationPrice` and nullable `bookRestricted`, as `{ height, account }`. See [account valuation](docs/account-valuation.md)

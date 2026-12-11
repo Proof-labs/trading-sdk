@@ -93,14 +93,19 @@ export interface AccountLedger {
   } | null;
   rollingVolume: { lastUpdateMs: bigint; volumeMicroUsdc: bigint } | null;
   positions: LedgerPosition[];
-  /**
-   * Highest `seq` a quorum `SetAccountFeeOverride` has accepted for this
-   * account; a new proposal must name a higher one. `null` when none was ever
-   * accepted. Left out (`undefined`) when the node predates the field: the
-   * chain may then hold a seq the read does not show.
-   */
-  feeOverrideSeq?: bigint | null;
+  /** The stored fee-override seq, or that the node did not report it. */
+  feeOverrideSeq: FeeOverrideSeqRead;
 }
+/**
+ * An account's fee-override seq as a version 2 financial read reports it.
+ * Check `reported` before reading `seq`: a node that predates the field
+ * reports nothing, and the chain may then hold a seq the read does not show.
+ * With `reported: true`, `seq` is the highest seq a quorum
+ * `SetAccountFeeOverride` has accepted (a new proposal must name a higher
+ * one), or `null` when none was ever accepted.
+ */
+export type FeeOverrideSeqRead =
+  { reported: false } | { reported: true; seq: bigint | null };
 /** One market of a version 2 financial read (proof-wire `query_v2::MarketLedger`). */
 export interface MarketLedger {
   market: number;

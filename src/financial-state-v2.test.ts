@@ -69,7 +69,7 @@ describe("financial state v2", () => {
               pendingFunding: -12n,
             },
           ],
-          feeOverrideSeq: 1_765_000_000_001n,
+          feeOverrideSeq: { reported: true, seq: 1_765_000_000_001n },
         },
         {
           owner: unset,
@@ -78,7 +78,7 @@ describe("financial state v2", () => {
           feeOverride: null,
           rollingVolume: null,
           positions: [],
-          feeOverrideSeq: null,
+          feeOverrideSeq: { reported: true, seq: null },
         },
       ],
       markets: [
@@ -115,17 +115,20 @@ describe("financial state v2", () => {
     const state = await clientFor(packed(value)).client.queryFinancialStateV2(
       selection,
     );
-    expect(state.accounts[0].feeOverrideSeq).toBe(2n ** 64n - 1n);
+    expect(state.accounts[0].feeOverrideSeq).toEqual({
+      reported: true,
+      seq: 2n ** 64n - 1n,
+    });
   });
 
-  it("leaves feeOverrideSeq out when an older node omits it", async () => {
+  it("reports no seq when an older node omits it", async () => {
     const value = raw();
     for (const account of value.accounts) delete account.fee_override_seq;
     const state = await clientFor(packed(value)).client.queryFinancialStateV2(
       selection,
     );
     for (const account of state.accounts) {
-      expect("feeOverrideSeq" in account).toBe(false);
+      expect(account.feeOverrideSeq).toEqual({ reported: false });
     }
     expect(state.accounts[0].balance).toBe(1_000_000n);
   });
