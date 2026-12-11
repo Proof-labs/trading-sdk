@@ -206,11 +206,40 @@ fn shape_validation_rejects_each_broken_invariant() {
             5 => state.markets.clear(),
             6 => state.markets[0].fee_tiers = vec![state.markets[0].fee_tiers[0]; 17],
             7 => state.insurance_pools.clear(),
-            _ => state.accounts[0].positions = vec![state.accounts[0].positions[0]; 2049],
+            _ => {
+                let position = state.accounts[0].positions[0];
+                state.accounts[0].positions = (1..=2049u32)
+                    .map(|market| LedgerPosition { market, ..position })
+                    .collect()
+            }
         }
         assert!(
             validate_financial_state(&state).is_err(),
             "mutation {mutation}"
         );
     }
+}
+
+#[test]
+fn a_repeated_or_unordered_position_is_refused() {
+    let base = expected();
+    let position = base.accounts[0].positions[0];
+    let second = LedgerPosition {
+        market: 2,
+        ..position
+    };
+    for positions in [vec![position, position], vec![second, position]] {
+        let mut state = base.clone();
+        state.accounts[0].positions = positions;
+        assert_eq!(
+            validate_financial_state(&state),
+            Err("financial state v2 position order")
+        );
+        let bytes = query_v2::encode(&state).expect("view encodes");
+        let error = decode_financial_state(&bytes).expect_err("decode refuses it");
+        assert!(error.contains("position order"), "{error}");
+    }
+    let mut state = base;
+    state.accounts[0].positions = vec![position, second];
+    assert_eq!(validate_financial_state(&state), Ok(()));
 }

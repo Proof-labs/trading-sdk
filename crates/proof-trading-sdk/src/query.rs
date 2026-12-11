@@ -70,7 +70,8 @@ pub fn decode_financial_state(bytes: &[u8]) -> Result<(FinancialState, bool), St
 
 /// Check the selection-independent shape of a version 2 financial read:
 /// format 3; a finalized time once a block is finalized; 1 to 8 accounts in
-/// ascending owner order; 1 to 8 markets in ascending id order with at most
+/// ascending owner order, each holding at most one position per market, in
+/// ascending market order; 1 to 8 markets in ascending id order with at most
 /// 16 fee tiers each; at most 2048 positions in all; and exactly one
 /// insurance pool per selected market pool, in ascending order.
 ///
@@ -91,6 +92,14 @@ pub fn validate_financial_state(view: &FinancialState) -> Result<(), &'static st
             .any(|pair| pair[0].owner >= pair[1].owner)
     {
         return Err("financial state v2 account coverage or order");
+    }
+    if accounts.iter().any(|account| {
+        account
+            .positions
+            .windows(2)
+            .any(|pair| pair[0].market >= pair[1].market)
+    }) {
+        return Err("financial state v2 position order");
     }
     let positions = accounts
         .iter()
