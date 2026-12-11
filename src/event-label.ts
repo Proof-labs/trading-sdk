@@ -524,6 +524,7 @@ function secondNumber(text: string): EventLabelRefusal | null {
     const day = n >= 1 && n <= 31;
     const year = /^\d{4}$/.test(m[3]) && n >= 1900 && n <= 2199;
     const at = start + m.index;
+    if (/^:\d{2}/.test(text.slice(at + m[0].length))) continue; // a clock time
     const dated =
       bare &&
       (day || year) &&
@@ -539,8 +540,9 @@ function secondNumber(text: string): EventLabelRefusal | null {
 
 /** A number is in a date phrase when the word after it is a date word, a
  *  joiner or nothing; the words before it, read backwards over date words
- *  and joiners, reach a date preposition; and a day has a month on either
- *  side: `on Dec. 30 or 31`, `on 30 or 31 of December`, `by 2026 or 2027`. */
+ *  and joiners, reach a date preposition or `between`; and a day has a month
+ *  on either side: `on Dec. 30 or 31`, `on 30 or 31 of December`,
+ *  `between December 30 and 31`, `by 2026 or 2027`. */
 function inDatePhrase(
   before: string,
   after: string,
@@ -554,6 +556,7 @@ function inDatePhrase(
     if (MONTH_TOKEN.test(w)) anchored = true;
   }
   for (const w of phraseWords(before).reverse()) {
+    if (w === "between") return anchored;
     if (!isDateWord(w)) return false;
     if (MONTH_TOKEN.test(w)) anchored = true;
     if (anchored && DATE_PREPOSITION.test(w)) return true;

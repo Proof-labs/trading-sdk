@@ -1642,6 +1642,14 @@ describe("event label: rule 5 and DATE", () => {
         "BTC|>100K|DEC31",
       ],
       [
+        "Will BTC be above $100,000 on December 30 or 31 at 12:00 UTC?",
+        "BTC|>100K|DEC31",
+      ],
+      [
+        "Will BTC be above $100,000 between December 30 and 31?",
+        "BTC|>100K|DEC31",
+      ],
+      [
         "Will BTC be above $100,000 by the end of 2026 or 2027?",
         "BTC|>100K|DEC31",
       ],
