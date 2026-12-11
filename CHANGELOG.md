@@ -112,6 +112,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **TypeScript:** `checkEventQuestion` and `deriveEventLabel` read a bare
+  number after `or` / `and` as a date only inside a date phrase (`on Dec. 30
+or 31`, `by 2026 or 2027`). A second number elsewhere, such as
+  `above $100,000 or 25 on Dec. 31?`, is refused as `Or` instead of passing
+  with the first condition's label (#583).
 - **Rust core:** signed submissions may be up to 12,276 bytes, the most the
   gateway's 16 KiB `/exchange` body takes after base64. The old 4,096-byte
   client limit refused full 100-entry order lists locally (`InvalidInput`)

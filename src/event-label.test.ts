@@ -1334,6 +1334,26 @@ describe("checkEventQuestion: a new event's question (WebAdmin)", () => {
     });
   });
 
+  it("refuses a bare day-sized number after `or` (#583)", () => {
+    expect(check("Will BTC be above $80,000 or 25 on Dec. 31?")).toEqual({
+      ok: false,
+      refusal: { kind: "Or", word: "or" },
+    });
+    const sol: EventLabelRule = {
+      kind: "MarketOracle",
+      market: 3,
+      strikePrice: 95_000_000n,
+      comparison: "GreaterThan",
+    };
+    expect(check("Will SOL be above $95 on Dec. 31?", sol)).toEqual({
+      ok: true,
+    });
+    expect(check("Will SOL be above $95 or 25 on Dec. 31?", sol)).toEqual({
+      ok: false,
+      refusal: { kind: "Or", word: "or" },
+    });
+  });
+
   it("compares the number exactly, without floats", () => {
     const exact: EventLabelRule = {
       ...rule,
@@ -1586,6 +1606,38 @@ describe("event label: rule 5 and DATE", () => {
         "2026-12-31T21:00Z",
       ).label,
     ).toBe("BTC|>100K|DEC31");
+  });
+
+  it("reads a number after `or` / `and` as a date only in a date phrase (#583)", () => {
+    for (const q of [
+      "Will BTC be above $100,000 or 25 on Dec. 31?",
+      "Will BTC be above $100,000 and 25 on Dec. 31?",
+      "Will BTC be above $100,000 or 2027 on Dec. 31?",
+      "Will ETH hit $10K or 30 by June 30, 2027?",
+      "Will BTC be between $80,000 and $90,000 or 25 on Dec. 31?",
+      "Will BTC be above $100,000 by the end of 2026 or 25?",
+    ]) {
+      expect(derive(SPEC_INITIAL, q, "2026-12-31T21:00Z")).toMatchObject({
+        ok: false,
+        refusal: { kind: "Or" },
+      });
+    }
+    for (const [q, label] of [
+      ["Will BTC be above $100,000 on Dec. 30 or 31, 2026?", "BTC|>100K|DEC31"],
+      [
+        "Will BTC be above $100,000 on 30 or 31 December 2026?",
+        "BTC|>100K|DEC31",
+      ],
+      [
+        "Will BTC be above $100,000 by the end of 2026 or 2027?",
+        "BTC|>100K|DEC31",
+      ],
+    ]) {
+      expect(derive(SPEC_INITIAL, q, "2026-12-31T21:00Z")).toEqual({
+        ok: true,
+        label,
+      });
+    }
   });
 
   it("reads a day-first deadline like a month-first one", () => {
