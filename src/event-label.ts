@@ -510,22 +510,45 @@ function longestMatch(
 }
 
 /** Any comparison phrase after the first condition, or any number after
- *  `or`/`and` other than a bare day or year. */
+ *  `or`/`and` other than a bare day or year inside a date phrase. */
 function secondNumber(text: string): EventLabelRefusal | null {
   const joiner = JOINERS.exec(text);
   const comparison = ANY_COMPARISON.exec(text);
   if (comparison) return { kind: "Or", word: joiner?.[1] ?? comparison[0] };
   if (!joiner) return null;
   const word = joiner[1];
-  const after = text.slice(joiner.index + joiner[0].length);
-  for (const m of after.matchAll(UNIT_NUMBERS)) {
+  const start = joiner.index + joiner[0].length;
+  for (const m of text.slice(start).matchAll(UNIT_NUMBERS)) {
     const bare = !m[2] && !m[4] && !m[5] && /^\d+$/.test(m[3]);
     const n = bare ? Number(m[3]) : NaN;
     const day = n >= 1 && n <= 31;
     const year = /^\d{4}$/.test(m[3]) && n >= 1900 && n <= 2199;
-    if (!(bare && (day || year))) return { kind: "Or", word };
+    const at = start + m.index;
+    const dated =
+      bare &&
+      (day || year) &&
+      inDatePhrase(text.slice(0, at), text.slice(at + m[0].length), year);
+    if (!dated) return { kind: "Or", word };
   }
   return null;
+}
+
+/** A number is in a date phrase when the words before it, read backwards
+ *  over date words and joiners, reach a date preposition, and the phrase
+ *  holds a month (for a day) or a month, year or quarter (for a year):
+ *  `on Dec. 30 or 31`, `on 30 or 31 December`, `by 2026 or 2027`. */
+function inDatePhrase(before: string, after: string, year: boolean): boolean {
+  const anchor = year ? DATE_ANCHOR : MONTH_TOKEN;
+  let anchored = year || MONTH_TOKEN.test(after.trim().split(/[\s,?]/)[0]);
+  const words = before.trim().split(/\s+/).reverse();
+  for (const raw of words) {
+    const w = raw.replace(/,$/, "");
+    if (w === "or" || w === "and") continue;
+    if (!DATE_TOKEN.test(w)) return false;
+    if (anchor.test(w)) anchored = true;
+    if (anchored && DATE_PREPOSITION.test(w)) return true;
+  }
+  return false;
 }
 
 /** `n / 10^s`. */
@@ -744,6 +767,8 @@ const DATE_TOKEN = new RegExp(
 const DATE_PREPOSITION = /^(?:on|by|before|after|at|in|until)$/;
 
 const DATE_ANCHOR = new RegExp(`^(?:${MONTH_WORD}|\\d{4}|q[1-4])$`);
+
+const MONTH_TOKEN = new RegExp(`^${MONTH_WORD}$`);
 
 function fallbackLabel(
   eventId: number,
