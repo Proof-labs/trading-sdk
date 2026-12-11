@@ -527,28 +527,49 @@ function secondNumber(text: string): EventLabelRefusal | null {
     const dated =
       bare &&
       (day || year) &&
-      inDatePhrase(text.slice(0, at), text.slice(at + m[0].length), year);
+      inDatePhrase(
+        text.slice(0, at),
+        text.slice(at + m[0].length),
+        year ? "year" : "day",
+      );
     if (!dated) return { kind: "Or", word };
   }
   return null;
 }
 
-/** A number is in a date phrase when the words before it, read backwards
- *  over date words and joiners, reach a date preposition, and the phrase
- *  holds a month (for a day) or a month, year or quarter (for a year):
- *  `on Dec. 30 or 31`, `on 30 or 31 December`, `by 2026 or 2027`. */
-function inDatePhrase(before: string, after: string, year: boolean): boolean {
-  const anchor = year ? DATE_ANCHOR : MONTH_TOKEN;
-  let anchored = year || MONTH_TOKEN.test(after.trim().split(/[\s,?]/)[0]);
-  const words = before.trim().split(/\s+/).reverse();
-  for (const raw of words) {
-    const w = raw.replace(/,$/, "");
-    if (w === "or" || w === "and") continue;
-    if (!DATE_TOKEN.test(w)) return false;
-    if (anchor.test(w)) anchored = true;
+/** A number is in a date phrase when the word after it is a date word, a
+ *  joiner or nothing; the words before it, read backwards over date words
+ *  and joiners, reach a date preposition; and a day has a month on either
+ *  side: `on Dec. 30 or 31`, `on 30 or 31 of December`, `by 2026 or 2027`. */
+function inDatePhrase(
+  before: string,
+  after: string,
+  kind: "day" | "year",
+): boolean {
+  const ahead = phraseWords(after);
+  if (ahead.length > 0 && !isDateWord(ahead[0])) return false;
+  let anchored = kind === "year";
+  for (const w of ahead) {
+    if (!isDateWord(w) || DATE_PREPOSITION.test(w)) break;
+    if (MONTH_TOKEN.test(w)) anchored = true;
+  }
+  for (const w of phraseWords(before).reverse()) {
+    if (!isDateWord(w)) return false;
+    if (MONTH_TOKEN.test(w)) anchored = true;
     if (anchored && DATE_PREPOSITION.test(w)) return true;
   }
   return false;
+}
+
+function phraseWords(text: string): string[] {
+  return text
+    .split(/\s+/)
+    .map((w) => w.replace(/[,;:?!.)]+$/, ""))
+    .filter(Boolean);
+}
+
+function isDateWord(w: string): boolean {
+  return w === "or" || w === "and" || DATE_TOKEN.test(w);
 }
 
 /** `n / 10^s`. */
