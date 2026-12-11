@@ -48,6 +48,14 @@ export interface WasmCore {
   };
   /** Strictly decode a node read response as its wire type (serde-shaped JS). */
   decode_read(kind: number, bytes: Uint8Array): unknown;
+  /** The pending-deposits cursor: `signature` (exactly 64 bytes), then the
+   *  two locator indexes as big-endian `u16`, `0xffff` for an absent inner
+   *  index. Throws unless the signature has exactly 64 bytes. */
+  deposit_cursor_bytes(
+    signature: Uint8Array,
+    topIndex: number,
+    innerIndex: number | undefined,
+  ): Uint8Array;
   /** Canonical resting orders, validated against the requested owner. */
   decode_open_orders(bytes: Uint8Array, owner: Uint8Array): unknown;
   /** One order by id (`orderStatus`), bound to `orderId`, or null; its owner is not bound. */

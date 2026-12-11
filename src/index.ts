@@ -320,6 +320,17 @@ export {
   validateTicker,
   type TickerRefusal,
 } from "./ticker.js";
+export {
+  checkEventQuestion,
+  deriveEventLabel,
+  disambiguateEventLabels,
+  eventLabelRefusalMessage,
+  type EventLabelEvent,
+  type EventLabelOptions,
+  type EventLabelRefusal,
+  type EventLabelResult,
+  type EventLabelRule,
+} from "./event-label.js";
 export { validateScheduleUpgrade } from "./upgrade-plan.js";
 export {
   MAX_MARGIN_OFFSET_PAIRS,

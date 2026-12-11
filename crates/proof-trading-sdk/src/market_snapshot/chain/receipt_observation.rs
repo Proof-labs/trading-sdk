@@ -180,7 +180,7 @@ fn price_event_decode_failure(body: &[u8]) -> PriceEvidence {
 /// lowercase hexadecimal digits; anything else cannot bind this evidence to a
 /// retained signing authority.
 fn signer_address(text: &str) -> Option<Address> {
-    crate::market_snapshot::values::lowercase_hex_array(text).map(Address::new)
+    crate::market_snapshot::text::lowercase_hex_array(text).map(Address::new)
 }
 
 /// An accepted oracle update emits exactly one event. Extra, unknown, duplicate or
@@ -313,7 +313,7 @@ fn classify(status: u16, body: &[u8], hash: TxHash) -> Result<ReceiptObservation
         .ok_or(SnapshotError::UnrecognizedNotFound)?;
     // A message that is not this grammar, hash included, is some other
     // backend failure and never progress evidence.
-    let named: [u8; 32] = crate::market_snapshot::values::hex_array(token)
+    let named: [u8; 32] = crate::market_snapshot::text::hex_array(token)
         .ok_or(SnapshotError::UnrecognizedNotFound)?;
     if named != hash.bytes() {
         return Err(SnapshotError::HashMismatch);

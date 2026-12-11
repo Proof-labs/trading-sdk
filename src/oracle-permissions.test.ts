@@ -364,6 +364,10 @@ describe("committed oracle permissions", () => {
     );
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
       "http://gateway/v1/oracle/permissions/1",
+      expect.objectContaining({
+        method: "GET",
+        signal: expect.any(AbortSignal),
+      }),
     );
   });
   it("preserves upstream errors and refuses malformed markets before transport", async () => {

@@ -651,7 +651,8 @@ fn configuration_rejects_credential_urls_non_gateway_origins_and_unbounded_optio
 #[tokio::test]
 async fn invalid_signed_input_is_rejected_before_network() {
     let client = GatewayClient::new("http://127.0.0.1:9", GatewayOptions::default()).unwrap();
-    for bytes in [Vec::new(), vec![0; 4097]] {
+    let too_long = proof_trading_sdk::market_snapshot::MAX_SIGNED_SUBMISSION_BYTES + 1;
+    for bytes in [Vec::new(), vec![0; too_long]] {
         let error = client.submit_signed_bytes(&bytes).await.unwrap_err();
         assert_eq!(error.kind, ErrorKind::InvalidInput);
         assert_eq!(error.reconcile_hash, None);

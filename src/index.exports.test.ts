@@ -493,6 +493,77 @@ describe("public barrel: ticker rule", () => {
   });
 });
 
+describe("public barrel: event label", () => {
+  it("re-exports the event label parser", () => {
+    // An EventInfo feeds the parser as is (compile-time check).
+    const event: barrel.EventInfo = {
+      eventId: 36,
+      ebyMarket: 3600,
+      question:
+        "Will the Fed raise its target interest rate at the December 9, 2026 FOMC meeting?",
+      settlementMs: 1_796_842_800_000n,
+      resolutionWindowMs: 0n,
+      status: { kind: "Trading" },
+      createdMs: 0n,
+      resolvedMs: 0n,
+      attachedConditionals: [],
+    };
+    const result: barrel.EventLabelResult = barrel.deriveEventLabel(event, {
+      tickerOf: () => undefined,
+      today: new Date("2026-12-02T00:00:00Z"),
+    });
+    expect(result).toEqual({ ok: true, label: "FED|HIKE|DEC9" });
+    expect(
+      barrel.disambiguateEventLabels([
+        { eventId: 1, label: "A" },
+        { eventId: 2, label: "A" },
+      ]),
+    ).toEqual(["A #1", "A #2"]);
+    expect(
+      barrel.checkEventQuestion(
+        { ...event, question: "Will silver rise?" },
+        { tickerOf: () => undefined },
+      ),
+    ).toEqual({ ok: false, refusal: { kind: "Subject" } });
+    const refusal: barrel.EventLabelRefusal = { kind: "Subject" };
+    expect(barrel.eventLabelRefusalMessage(refusal)).toMatch(/topic/);
+  });
+
+  it("reads an EventView's resolutionSource as its oracle rule", () => {
+    const view: barrel.EventView = {
+      eventId: 7,
+      binaryMarket: 100,
+      question: "Will BTC trade above $100,000 at settlement?",
+      settlementMs: 1_798_675_200_000n,
+      resolutionWindowMs: 3_600_000n,
+      status: "Trading",
+      outcome: null,
+      createdMs: 0n,
+      resolvedMs: null,
+      resolutionSource: {
+        type: "MarketOracle",
+        market: 1,
+        strikePrice: 100_000_000_000n,
+        comparison: "GreaterThan",
+      },
+      attachedConditionals: [],
+    };
+    const tickerOf = (market: number) => (market === 1 ? "BTC" : undefined);
+    expect(
+      barrel.deriveEventLabel(view, {
+        tickerOf,
+        today: new Date("2026-12-02T00:00:00Z"),
+      }),
+    ).toEqual({ ok: true, label: "BTC|>100K|DEC31" });
+    expect(
+      barrel.checkEventQuestion(
+        { ...view, question: "Will BTC be above $90,000?" },
+        { tickerOf },
+      ),
+    ).toMatchObject({ ok: false, refusal: { kind: "RuleMismatch" } });
+  });
+});
+
 // Historical policy records remain readable, but not assignable to a new action.
 function retiredPolicyIsReadOnly(action: DecodedAdminAction) {
   // @ts-expect-error retired historical actions are not submit-capable

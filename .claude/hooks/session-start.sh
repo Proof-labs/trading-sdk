@@ -8,7 +8,23 @@
 
 set -euo pipefail
 
-cwd="${CLAUDE_PROJECT_DIR:-$(pwd)}"
+# The checkout the session works in, when it belongs to the project's
+# repository: a worktree is checked against its own branch, not the main
+# checkout that CLAUDE_PROJECT_DIR names. A checkout of another repository the
+# session has moved into is not ours, so the project directory is used.
+common_dir() {
+  (cd "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
+}
+same_repo() {
+  local a b
+  a=$(common_dir "$1") && b=$(common_dir "$2") && [ -n "$a" ] && [ "$a" -ef "$b" ]
+}
+project="${CLAUDE_PROJECT_DIR:-$(pwd)}"
+cwd="$project"
+top=$(git rev-parse --show-toplevel 2>/dev/null || true)
+if [ -n "$top" ] && same_repo "$top" "$project"; then
+  cwd="$top"
+fi
 branch=$(git -C "$cwd" branch --show-current 2>/dev/null || true)
 
 # Strip an optional `GH<issue>/` prefix (a branch that closes a GitHub issue);

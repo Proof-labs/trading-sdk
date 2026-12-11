@@ -127,6 +127,10 @@ describe("raw finalized account state", () => {
     );
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
       `http://gateway/v1/account/${hex}/state`,
+      expect.objectContaining({
+        method: "GET",
+        signal: expect.any(AbortSignal),
+      }),
     );
     await expect(client.queryAccountState("05".repeat(20))).rejects.toThrow(
       "owner binding",

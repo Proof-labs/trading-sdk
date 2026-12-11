@@ -26,8 +26,25 @@ set -euo pipefail
 
 MAX_BYTES=$((1024 * 1024))
 
-cwd="${CLAUDE_PROJECT_DIR:-$(pwd)}"
+# The branch gate starts from the project directory and moves only to a
+# checkout of the project's repository that holds the edit target, so a
+# worktree is gated by its own branch, not the main checkout's that
+# CLAUDE_PROJECT_DIR names.
+common_dir() {
+  (cd "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
+}
+same_repo() {
+  local a b
+  a=$(common_dir "$1") && b=$(common_dir "$2") && [ -n "$a" ] && [ "$a" -ef "$b" ]
+}
+project="${CLAUDE_PROJECT_DIR:-$(pwd)}"
+gate="$project"
 input=$(cat 2>/dev/null || true)
+# The directory the session runs the tool from: relative paths resolve here.
+# The sentinel keeps a trailing newline in a name past command substitution.
+cwd=$(jq -j '(.cwd // empty) + "|"' <<<"$input" 2>/dev/null || true)
+cwd="${cwd%|}"
+cwd="${cwd:-$(pwd)}"
 
 # Which tool is being called. Without jq, fall back to a plain match so the
 # Bash gate still runs; an unreadable payload falls through to the branch gate,
@@ -155,18 +172,32 @@ fi
 # ~/.claude/plans, so a write there must not require a feature branch. The
 # tool payload arrives on stdin as JSON. The target path decides: outside this
 # repository is not ours to gate; inside it the branch rule below applies,
-# whatever the permission mode. A relative path is anchored to the project
+# whatever the permission mode. A relative path is anchored to the session's
 # directory first and containment is decided by filesystem identity, so no
 # spelling of an in-repo path can slip past the comparison.
 if [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
   mode=$(jq -r '.permission_mode // empty' <<<"$input" 2>/dev/null || true)
-  target=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input" 2>/dev/null || true)
+  target=$(jq -j '(.tool_input.file_path // .tool_input.notebook_path // empty) + "|"' <<<"$input" 2>/dev/null || true)
+  target="${target%|}"
   if [ -n "$target" ]; then
-    repo=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$cwd")
     case "$target" in
       /*) ;;
       *) target="$cwd/$target" ;;   # relative, anchor it before comparing
     esac
+    # A target in a checkout of the project's repository (a worktree, or the
+    # main checkout) is gated by that checkout's branch. The checkout is the
+    # one holding the canonical target (symlinks resolved); if it cannot be
+    # identified, the project directory stays the gate.
+    near=$(python3 -c 'import os, sys
+p = os.path.realpath(sys.argv[1])
+while not os.path.isdir(p) and os.path.dirname(p) != p:
+    p = os.path.dirname(p)
+print(p + os.sep)' "$target" 2>/dev/null || true)   # the separator keeps a trailing newline in the name
+    owner=$([ -n "$near" ] && git -C "$near" rev-parse --show-toplevel 2>/dev/null || true)
+    if [ -n "$owner" ] && same_repo "$owner" "$project"; then
+      gate="$owner"
+    fi
+    repo=$(git -C "$gate" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$gate")
     # Decide containment by filesystem identity, not by string prefix: the
     # target is canonicalised (symlinks, `..`), then its nearest existing
     # ancestor is walked upward and each step is compared with the repository
@@ -174,7 +205,8 @@ if [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
     # case-insensitive filesystem, which a prefix comparison lets through.
     # Works for files that do not exist yet. If the check itself cannot run
     # (no python3), the write is treated as inside: fail closed, never open.
-    where=$(python3 - "$target" "$repo" <<'PY' 2>/dev/null || printf 'inside'
+    where_in() {
+      python3 - "$target" "$1" <<'PY' 2>/dev/null || printf 'inside'
 import os, sys
 target, repo = os.path.realpath(sys.argv[1]), sys.argv[2]
 try:
@@ -195,7 +227,15 @@ while True:
     path = parent
 print("outside")
 PY
-)
+    }
+    where=$(where_in "$repo")
+    # The target must lie inside the checkout the gate moved to; if it does
+    # not, the project directory is the gate again.
+    if [ "$where" = outside ] && [ "$gate" != "$project" ]; then
+      gate="$project"
+      repo=$(git -C "$gate" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$gate")
+      where=$(where_in "$repo")
+    fi
     case "$where" in
       outside) exit 0 ;;   # e.g. ~/.claude/plans/*.md, not ours to gate
       *) ;;                # inside, or undecidable, subject to the branch rule below
@@ -204,7 +244,7 @@ PY
     exit 0               # plan mode with no target path: nothing in the repo to gate
   fi
 fi
-branch=$(git -C "$cwd" branch --show-current 2>/dev/null || true)
+branch=$(git -C "$gate" branch --show-current 2>/dev/null || true)
 
 # Strip an optional `GH<issue>/` prefix; the remainder must still match one of
 # the accepted shapes below.

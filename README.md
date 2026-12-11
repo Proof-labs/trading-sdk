@@ -52,6 +52,18 @@ generate-key → fund → place-order → cancel flow.
 npm install @proof-labs/trading-sdk
 ```
 
+To test an unreleased SDK in a consumer PR, pin an exact version of the
+preview package under the stable import name:
+
+```bash
+npm install --save-exact '@proof-labs/trading-sdk@npm:@proof-labs/trading-sdk-next@<exact-preview-version>'
+```
+
+List available versions with `npm view @proof-labs/trading-sdk-next versions`.
+Commit the updated lockfile and check that no peer or transitive dependency
+loads the stable SDK alongside the preview. The two copies have distinct
+runtime types. Replace the alias with the stable version when it ships.
+
 ## Connect to the devnet
 
 The SDK ships configured for the Proof devnet out of the box:
@@ -544,7 +556,7 @@ name; numeric IPv4 aliases that normalize to loopback are allowed), a
 1ms–60s total request deadline and a response cap no larger than 1MiB. Defaults
 are 10 seconds and 256KiB. Redirects, environment proxies and automatic retries
 are disabled. An optional API key is sent only in `X-Api-Key` and is redacted
-from diagnostics. Signed input is limited to 4096 bytes, fitting the gateway's
+from diagnostics. Signed input is limited to 12,276 bytes, fitting the gateway's
 default JSON body cap after base64 encoding. These are client resource bounds,
 not production admission policy.
 
@@ -740,6 +752,30 @@ Porting a harness off the retired `OracleUpdate`, `OracleUpdateComposite`,
 `RunFundingTick` or `/testing` surfaces: see the
 [operator harness migration guide](docs/operator-harness-migration.md).
 
+The SDK's Squads-index payout helpers are for legacy direct transfers from the
+Squads payout vault. Do not use `RecordWithdrawalPayout`, `VoteWithdrawalPaid`,
+or `VoteWithdrawalPayoutDead` for hot-vault withdrawals. This SDK does not
+provide the versioned terminal votes for the hot-vault route.
+
+On the planned hot-vault route, a finalized `Executed` Squads proposal
+establishes queue admission, not payment. The Solana bridge program pays the
+recipient from the hot vault. Each Paid voter must independently verify the finalized
+canonical Solana withdrawal record in state `Paid`. The DevNet plan calls for
+three matching votes from a roster of four bridge operators. The engine requires
+at least three matching votes, or the active operator receipt registry's
+threshold if that is higher (DEC-325).
+
+The planned refund paths require different finalized Solana evidence:
+
+- An admitted withdrawal requires a finalized `Cancelled` withdrawal record.
+- A never-admitted withdrawal requires finalized exclusion after its request
+  deadline. The active hot authority records permanent exclusion at the same
+  canonical withdrawal address used for admission. Neither an absent record
+  nor an expired attempt proves exclusion.
+
+Proof refunds only after a quorum of bridge operators votes on the same
+finalized evidence. Neither refund path is available in this SDK.
+
 #### Governance actions (admin multisig)
 
 `GovernanceAction` covers the signer-registry multisig:
@@ -833,6 +869,19 @@ hash to reconcile when a refusal is malformed or contradictory.
 long-standing `"<code>: <message>"` format in `error` (so older clients that parse the
 code back out of it keep working), and `log` carries the chain's message verbatim. New
 code should read the structured `code` field: it is authoritative and needs no parsing.
+
+### Engine upgrade retries
+
+Code `152` (`UpgradeMaintenanceWindow`) without a block height means the node
+refused this submission before execution. The `log` gives the planned upgrade
+height. Check `client.status()` and retry once `latestHeight` reaches that
+height. Order cancels can also receive this refusal.
+
+The maintenance refusal does not cache the signed transaction or consume
+its nonce. If the signed bytes are still within the action's nonce window,
+you can resend them with `submitSignedTxCommit`. If an earlier submission of
+the same transaction had an unknown outcome, reconcile its hash before
+signing a replacement.
 
 ### Order of actions within a block
 

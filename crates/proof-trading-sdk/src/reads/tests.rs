@@ -559,3 +559,73 @@ fn a_listing_over_the_size_bound_is_refused_before_it_is_read() {
     let error = decode_event_listing(&listing).expect_err("an oversized listing is refused");
     assert!(matches!(error.fault, ListingFault::TooLarge { .. }));
 }
+
+/// `conformance/deposit-cursor.json`: the pending-deposits cursor of three
+/// locators, shared with the TypeScript and Python tests.
+#[derive(serde::Deserialize)]
+struct DepositCursorVectors {
+    cases: Vec<DepositCursorVector>,
+}
+
+#[derive(serde::Deserialize)]
+struct DepositCursorVector {
+    name: String,
+    signature_hex: String,
+    top_index: u16,
+    inner_index: Option<u16>,
+    cursor_hex: String,
+}
+
+fn deposit_cursor_vectors() -> DepositCursorVectors {
+    serde_json::from_str(include_str!("../../../../conformance/deposit-cursor.json")).unwrap()
+}
+
+#[test]
+fn deposit_cursor_bytes_match_the_shared_vector() {
+    let vectors = deposit_cursor_vectors();
+    assert_eq!(vectors.cases.len(), 3);
+    for case in &vectors.cases {
+        let signature: [u8; DEPOSIT_CURSOR_SIGNATURE_LEN] = hex::decode(&case.signature_hex)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let cursor = deposit_cursor_bytes(
+            &signature,
+            DepositLocator {
+                top_index: case.top_index,
+                inner_index: case.inner_index,
+            },
+        );
+        assert_eq!(hex::encode(cursor), case.cursor_hex, "{}", case.name);
+        // The signature leads. Each index follows as two bytes, most
+        // significant first, and an absent inner index is 0xffff.
+        let index_width = 2;
+        let top = DEPOSIT_CURSOR_SIGNATURE_LEN;
+        let inner = DEPOSIT_CURSOR_LEN - index_width;
+        assert_eq!(&cursor[..top], &signature);
+        assert_eq!(cursor[top..inner], case.top_index.to_be_bytes());
+        assert_eq!(
+            cursor[inner..],
+            case.inner_index.unwrap_or(0xffff).to_be_bytes()
+        );
+    }
+}
+
+#[test]
+fn a_reserved_inner_index_encodes_as_no_inner_index() {
+    let signature = [0x99; DEPOSIT_CURSOR_SIGNATURE_LEN];
+    let reserved = DepositLocator {
+        top_index: 2,
+        inner_index: Some(0xffff),
+    };
+    assert_eq!(
+        deposit_cursor_bytes(&signature, reserved),
+        deposit_cursor_bytes(
+            &signature,
+            DepositLocator {
+                inner_index: None,
+                ..reserved
+            }
+        )
+    );
+}

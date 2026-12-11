@@ -2,6 +2,7 @@ import { depositCursorHex, toWasmFields } from "./codec-adapter.js";
 // Reads whose response type is in proof-wire decode in the Rust core. Each
 // vector is `rmp_serde::to_vec` of the wire type, as the engine serves it.
 
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encode } from "@msgpack/msgpack";
 import { ExchangeClient } from "./client.js";
@@ -12,10 +13,25 @@ import {
   encodeSignedTx,
   signAndEncode,
 } from "./codec.js";
-import { signingMessage } from "./crypto.js";
+import { hexToBytes, signingMessage } from "./crypto.js";
 import { decodeAdminAction } from "./governance-query.js";
 import { ActionType, Outcome } from "./types.js";
 import { getWasm } from "./wasm-loader.js";
+
+/** The pending-deposits cursor cases of `conformance/deposit-cursor.json`,
+ *  shared with the Rust and Python tests. */
+const DEPOSIT_CURSOR_VECTORS: {
+  name: string;
+  signature_hex: string;
+  top_index: number;
+  inner_index: number | null;
+  cursor_hex: string;
+}[] = JSON.parse(
+  readFileSync(
+    new URL("../conformance/deposit-cursor.json", import.meta.url),
+    "utf8",
+  ),
+).cases;
 
 /** One 24-field `MarketConfig` row from the Rust-produced snapshot vector. */
 const MARKET =
@@ -456,7 +472,7 @@ const WITHDRAW_VOTE_2 = {
   verdict: "dead",
   signature: new Uint8Array(64).fill(0x88),
 };
-const PENDING_WITHDRAWALS = wire({
+const PENDING_WITHDRAWALS_VIEW = {
   rows: [
     {
       withdrawal: {
@@ -482,7 +498,7 @@ const PENDING_WITHDRAWALS = wire({
     },
   ],
   next_cursor: 104n,
-});
+};
 const PENDING_WITHDRAWALS_EXHAUSTED = wire({ rows: [], next_cursor: null });
 // An engine before the quarantine flag omits it; it reads as not quarantined.
 const PENDING_WITHDRAWALS_QUARANTINED = wire({
@@ -594,7 +610,7 @@ describe("queryBridgeRegistry", () => {
 
 describe("queryPendingWithdrawals", () => {
   it("decodes one page with the recorded payout and both verdicts", async () => {
-    serve(PENDING_WITHDRAWALS);
+    serve(wire(PENDING_WITHDRAWALS_VIEW));
     expect(await client().queryPendingWithdrawals()).toEqual({
       rows: [
         {
@@ -650,6 +666,16 @@ describe("queryPendingWithdrawals", () => {
     expect(page.rows[0].payout).toBeUndefined();
     // A view without cleared_payouts reads as none cleared.
     expect(page.rows[0].clearedPayouts).toEqual([]);
+  });
+
+  it("rejects a null cleared payout list", async () => {
+    serve(
+      wire({
+        ...PENDING_WITHDRAWALS_VIEW,
+        rows: [{ ...PENDING_WITHDRAWALS_VIEW.rows[0], cleared_payouts: null }],
+      }),
+    );
+    await expect(client().queryPendingWithdrawals()).rejects.toThrow();
   });
 
   it("decodes the exhausted page", async () => {
@@ -715,6 +741,14 @@ describe("queryAgreedDeposits and queryParkedDeposits", () => {
     });
   });
 
+  it("decodes a positional agreed-deposit page", async () => {
+    serve(wire([[], null]));
+    await expect(client().queryAgreedDeposits()).resolves.toEqual({
+      rows: [],
+      nextCursor: null,
+    });
+  });
+
   it("decodes a parked deposit with its cause and a hex cursor", async () => {
     serve(PARKED_DEPOSITS);
     expect(await client().queryParkedDeposits()).toEqual({
@@ -735,6 +769,18 @@ describe("queryAgreedDeposits and queryParkedDeposits", () => {
 });
 
 describe("depositCursorHex", () => {
+  it.each(DEPOSIT_CURSOR_VECTORS)(
+    "encodes the shared vector $name",
+    ({ signature_hex, top_index, inner_index, cursor_hex }) => {
+      expect(
+        depositCursorHex(hexToBytes(signature_hex), {
+          topIndex: top_index,
+          innerIndex: inner_index,
+        }),
+      ).toBe(cursor_hex);
+    },
+  );
+
   it("refuses an index outside u16 instead of wrapping it", () => {
     const sig = new Uint8Array(64);
     expect(() =>
@@ -743,10 +789,15 @@ describe("depositCursorHex", () => {
     expect(() =>
       depositCursorHex(sig, { topIndex: 0, innerIndex: -1 }),
     ).toThrow(/u16/);
-    expect(
-      depositCursorHex(sig, { topIndex: 2, innerIndex: 5 }).endsWith(
-        "00020005",
-      ),
-    ).toBe(true);
+    expect(() =>
+      depositCursorHex(sig, { topIndex: 2, innerIndex: 1.5 }),
+    ).toThrow(/u16/);
+  });
+
+  it("refuses a signature of another length", () => {
+    const sig = Uint8Array.from({ length: 64 }, (_, i) => i + 16);
+    expect(() =>
+      depositCursorHex(sig.subarray(1), { topIndex: 2, innerIndex: null }),
+    ).toThrow(/64 bytes/);
   });
 });

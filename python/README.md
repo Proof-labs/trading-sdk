@@ -550,6 +550,9 @@ unsupported. See [availability](../README.md#setusermarketleverage-availability)
   only through governance (`CreateMarket` and `UpdateMarketFees` inside
   `ProposeAdminAction`); the single-key bytes and the single-signer custody
   actions are retired.
+  `VoteWithdrawalPaid`, `VoteWithdrawalPayoutDead` and `RecordWithdrawalPayout`
+  are for legacy direct payouts only; do not use them for hot-vault
+  withdrawals. See [operator actions](../README.md#operator-actions-privileged).
 - **Governance (admin multisig):** `ProposeAdminAction`, `ApproveAdminAction`,
   `RejectAdminAction`, `EmergencyAdminAction`. Their `action` is the inner
   admin action in its externally tagged wire form:

@@ -8,7 +8,7 @@
 //! backend that can answer the snapshot read must run a qualified image.
 
 use super::MarketsSnapshot;
-use super::{chain, decode_snapshot, values, AppHash, BlockHeight, ChainBinding, ChainIdentity};
+use super::{chain, decode_snapshot, text, AppHash, BlockHeight, ChainBinding, ChainIdentity};
 use super::{MarketsSnapshotClient, NodeId};
 use super::{SnapshotError, MAX_SNAPSHOT_BYTES};
 use serde::Deserialize;
@@ -272,7 +272,7 @@ fn classify_header_failure(body: &[u8], target: u64) -> WitnessError {
                 .error
                 .data
                 .strip_prefix(&prefix)
-                .and_then(values::positive_decimal)
+                .and_then(text::positive_decimal)
         })
         .filter(|node_height| *node_height < target);
     match lagging {
@@ -282,23 +282,23 @@ fn classify_header_failure(body: &[u8], target: u64) -> WitnessError {
 }
 
 fn positive_decimal(text: &str) -> Result<u64, WitnessError> {
-    values::positive_decimal(text).ok_or(WitnessError::MalformedWitness)
+    text::positive_decimal(text).ok_or(WitnessError::MalformedWitness)
 }
 
 fn node_id(text: &str) -> Result<NodeId, WitnessError> {
-    values::hex_array(text)
+    text::hex_array(text)
         .and_then(NodeId::new)
         .ok_or(WitnessError::MalformedWitness)
 }
 
 fn app_hash(text: &str) -> Result<AppHash, WitnessError> {
-    values::hex_array(text)
+    text::hex_array(text)
         .and_then(AppHash::new)
         .ok_or(WitnessError::MalformedWitness)
 }
 
 fn block_height(text: &str) -> Result<BlockHeight, WitnessError> {
-    values::positive_decimal(text)
+    text::positive_decimal(text)
         .and_then(BlockHeight::new)
         .ok_or(WitnessError::MalformedWitness)
 }
