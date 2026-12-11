@@ -21,6 +21,12 @@ actual PLP cash is only its account balance. Do not double-count either field.
 Other endpoints must be bracketed at the same `finalizedHeight` for cross-read
 comparisons; the method does not claim a historical-height query parameter.
 
+`queryFinancialStateV2({ markets, owners })` reads `GET /v2/financial/state`:
+the same selection, keyed by field name, with each account's `feeOverrideSeq`,
+the highest seq a quorum `SetAccountFeeOverride` has accepted (`null` when none
+was). A new proposal must name a higher seq. The field is left out when the node
+predates it. Python: `financial_state_v2(markets, owners)`.
+
 `queryAccountV2(ownerHex?)` reads map-encoded valuation, including exact
 `valuationPrice` and nullable `bookRestricted`, as `{ height, account }`. See [account valuation](docs/account-valuation.md)
 for compatibility and Python/Rust equivalents.
@@ -239,6 +245,7 @@ class ExchangeClient {
   queryMarketsSnapshot(): Promise<MarketsSnapshot>;
   queryAccount(addressHex?: string): Promise<AccountInfo | null>;
   queryAccountV2(addressHex?: string): Promise<AccountSnapshot | null>;
+  queryFinancialStateV2(selection: FinancialStateSelection): Promise<FinancialStateView>;
   queryHealth(): Promise<{ status: string; height: number }>;
   queryOraclePermissions(market: number): Promise<OraclePermissions>;
   queryWithdrawal(id: bigint): Promise<WithdrawalRecord | null>;

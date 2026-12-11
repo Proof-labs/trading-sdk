@@ -45,6 +45,7 @@ export interface WasmCore {
     readonly InsuranceFundDirectory: number;
     readonly InsuranceFundState: number;
     readonly AccountV2: number;
+    readonly FinancialStateV2: number;
   };
   /** Strictly decode a node read response as its wire type (serde-shaped JS). */
   decode_read(kind: number, bytes: Uint8Array): unknown;

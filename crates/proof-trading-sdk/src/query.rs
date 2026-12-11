@@ -7,8 +7,125 @@ pub use proof_wire::query::{
     PositionBrief,
 };
 pub use proof_wire::query_v2::{Account as AccountView, PositionSummary};
+pub use proof_wire::query_v2::{
+    AccountLedger, FinancialFormat, FinancialState, InsurancePool, LedgerPosition, MarketLedger,
+};
 pub use proof_wire::query_v2::{AuthorizedAgents, AUTHORIZED_AGENTS_LIMIT};
 pub use proof_wire::query_v2::{InsuranceFundDirectory, InsuranceFundLedger, InsuranceFundState};
+pub use proof_wire::types::FeeOverrideSeq;
+
+/// The one ledger layout a version 2 financial read may project.
+pub const FINANCIAL_STATE_FORMAT: FinancialFormat = FinancialFormat(3);
+/// Most accounts and most markets a financial read selects.
+pub const FINANCIAL_STATE_SELECTION_LIMIT: usize = 8;
+/// Most positions a financial read returns across all its accounts.
+pub const FINANCIAL_STATE_POSITIONS_LIMIT: usize = 2048;
+/// Most fee tiers a market carries in a financial read.
+pub const FINANCIAL_STATE_FEE_TIERS_LIMIT: usize = 16;
+
+/// Decode the map-encoded version 2 financial read
+/// (`GET /v2/financial/state`) and check it with
+/// [`validate_financial_state`]. A positional v1 response is refused.
+///
+/// The second value is whether the node reported each account's
+/// `fee_override_seq`. A node that predates the field omits it, and the
+/// account's `fee_override_seq` then reads `None` although the chain may hold
+/// one; a reported `None` means no `SetAccountFeeOverride` was ever accepted.
+///
+/// # Errors
+/// Returns an error for malformed MessagePack, an incompatible shape, a
+/// response where some accounts carry `fee_override_seq` and others do not,
+/// or a failed validation.
+pub fn decode_financial_state(bytes: &[u8]) -> Result<(FinancialState, bool), String> {
+    use rmpv::Value;
+
+    let Value::Map(fields) =
+        crate::msgpack::checked_value(bytes).map_err(|error| error.to_string())?
+    else {
+        return Err("financial state v2 must be a MessagePack map".into());
+    };
+    let accounts = fields
+        .iter()
+        .find(|(key, _)| key.as_str() == Some("accounts"))
+        .and_then(|(_, accounts)| accounts.as_array())
+        .ok_or("financial state v2 accounts must be a list")?;
+    let mut reported = None;
+    for account in accounts {
+        let Value::Map(account) = account else {
+            return Err("financial state v2 account must be a MessagePack map".into());
+        };
+        let has_seq = account
+            .iter()
+            .any(|(key, _)| key.as_str() == Some("fee_override_seq"));
+        if *reported.get_or_insert(has_seq) != has_seq {
+            return Err(
+                "financial state v2 reports fee_override_seq for only some accounts".into(),
+            );
+        }
+    }
+    let view: FinancialState = rmp_serde::from_slice(bytes).map_err(|error| error.to_string())?;
+    validate_financial_state(&view).map_err(String::from)?;
+    Ok((view, reported.unwrap_or(false)))
+}
+
+/// Check the selection-independent shape of a version 2 financial read:
+/// format 3; a finalized time once a block is finalized; 1 to 8 accounts in
+/// ascending owner order; 1 to 8 markets in ascending id order with at most
+/// 16 fee tiers each; at most 2048 positions in all; and exactly one
+/// insurance pool per selected market pool, in ascending order.
+///
+/// Raw finalized ledger facts: no oracle price, equity, margin or withdrawal
+/// verdict.
+pub fn validate_financial_state(view: &FinancialState) -> Result<(), &'static str> {
+    if view.format != FINANCIAL_STATE_FORMAT {
+        return Err("financial state v2 format");
+    }
+    if view.finalized_height > 0 && view.finalized_time_ms == 0 {
+        return Err("financial state v2 finalized time");
+    }
+    let accounts = &view.accounts;
+    if accounts.is_empty()
+        || accounts.len() > FINANCIAL_STATE_SELECTION_LIMIT
+        || accounts
+            .windows(2)
+            .any(|pair| pair[0].owner >= pair[1].owner)
+    {
+        return Err("financial state v2 account coverage or order");
+    }
+    let positions = accounts
+        .iter()
+        .map(|account| account.positions.len())
+        .sum::<usize>();
+    if positions > FINANCIAL_STATE_POSITIONS_LIMIT {
+        return Err("financial state v2 total positions");
+    }
+    let markets = &view.markets;
+    if markets.is_empty()
+        || markets.len() > FINANCIAL_STATE_SELECTION_LIMIT
+        || markets
+            .windows(2)
+            .any(|pair| pair[0].market >= pair[1].market)
+    {
+        return Err("financial state v2 market coverage or order");
+    }
+    if markets
+        .iter()
+        .any(|market| market.fee_tiers.len() > FINANCIAL_STATE_FEE_TIERS_LIMIT)
+    {
+        return Err("financial state v2 fee tiers");
+    }
+    let pools: std::collections::BTreeSet<u8> =
+        markets.iter().map(|market| market.pool_id).collect();
+    if !view
+        .insurance_pools
+        .iter()
+        .map(|pool| pool.pool_id)
+        .eq(pools)
+    {
+        return Err("financial state v2 insurance coverage or order");
+    }
+    Ok(())
+}
 
 /// Decode the map-encoded account valuation; positional v1 responses are refused.
 ///

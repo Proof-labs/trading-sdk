@@ -25,6 +25,7 @@ from proof_trading_sdk._native import (
     decode_open_orders,
     decode_account_view,
     decode_bridge_view,
+    decode_financial_state,
     deposit_cursor_bytes,
     generate_keypair,
     pubkey_to_owner,
@@ -1177,6 +1178,55 @@ class ExchangeClient:
             return {"height": height, "account": account}
         except (ValueError, binascii.Error) as exc:
             raise CodecError("invalid account v2 response") from exc
+
+    def financial_state_v2(
+        self, markets: t.Sequence[int], owners: t.Sequence[bytes | str]
+    ) -> dict[str, t.Any]:
+        """Version 2 financial read via ``GET /v2/financial/state``.
+
+        Selects 1 to 8 markets and 1 to 8 owners, as the version 1 read does,
+        and returns proof-wire's ``FinancialState`` as a snake_case dict with
+        exact integers; ``owner`` is bytes. Each account's ``fee_override_seq``
+        is the highest seq a quorum ``SetAccountFeeOverride`` has accepted, so
+        a new proposal must name a higher one; ``None`` when none was ever
+        accepted. An older node omits it, and the key is then left out of every
+        account, because the chain may hold a seq that read does not show.
+
+        Raw finalized ledger facts: no equity, solvency or withdrawal verdict,
+        and no finalized-state witness. A response for another selection, a
+        positional v1 snapshot, or one that reports the seq for only some
+        accounts raises CodecError.
+        """
+        market_ids = list(markets)
+        if (
+            not 1 <= len(market_ids) <= 8
+            or any(isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 2**32 - 1 for m in market_ids)
+            or len(set(market_ids)) != len(market_ids)
+        ):
+            raise ValueError("financial state markets must be 1 to 8 distinct ids in 1..=4294967295")
+        market_ids.sort()
+        owner_hexes = sorted(canonical_owner(o) for o in owners)
+        if not 1 <= len(owner_hexes) <= 8 or len(set(owner_hexes)) != len(owner_hexes):
+            raise ValueError("financial state owners must be 1 to 8 distinct addresses")
+        resp = self._request(
+            "GET",
+            f"/v2/financial/state?markets={','.join(map(str, market_ids))}&owners={','.join(owner_hexes)}",
+        )
+        payload = _response_object(resp)
+        if payload.get("error") is not None:
+            raise ProofTradingSdkError(f"gateway error for financial state v2: {payload['error']}")
+        encoded = payload.get("data")
+        if not isinstance(encoded, str):
+            raise CodecError("invalid financial state v2 data envelope")
+        try:
+            state = decode_financial_state(base64.b64decode(encoded, validate=True))
+        except (ValueError, binascii.Error) as exc:
+            raise CodecError("invalid financial state v2 response") from exc
+        if [a["owner"].hex() for a in state["accounts"]] != owner_hexes:
+            raise CodecError("financial state v2 account coverage or order")
+        if [m["market"] for m in state["markets"]] != market_ids:
+            raise CodecError("financial state v2 market coverage or order")
+        return state
 
     def open_orders(self, owner: bytes | str) -> list[dict[str, t.Any]]:
         """Open orders for *owner* via ``POST /info`` (``openOrders``).

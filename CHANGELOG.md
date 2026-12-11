@@ -9,6 +9,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **All three SDKs:** the version 2 financial read, `GET /v2/financial/state`
+  (proof-wire `query_v2::FinancialState`, decoded in the Rust core), with each
+  account's stored `fee_override_seq`: the highest seq a quorum
+  `SetAccountFeeOverride` has accepted, so a proposal can name a higher one.
+  TypeScript `queryFinancialStateV2(selection)` returns `FinancialStateView`
+  with `feeOverrideSeq`; Python `financial_state_v2(markets, owners)`; Rust
+  `query::decode_financial_state`. A nil seq means none was accepted; a node
+  that predates the field omits it, and the key is then left out
+  (`feeOverrideSeq` undefined in TypeScript, no `fee_override_seq` key in
+  Python, `false` as the second value in Rust). The version 1 read is
+  unchanged.
 - **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
   `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
   `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is

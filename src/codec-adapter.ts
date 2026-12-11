@@ -73,6 +73,12 @@ import {
   validateWithdrawInsuranceFund,
 } from "./insurance-funding.js";
 import type { AuthorizedAgentsView } from "./authorized-agents.js";
+import type {
+  AccountLedger,
+  FinancialStateView,
+  LedgerPosition,
+  MarketLedger,
+} from "./financial-state.js";
 import { bytesToHex } from "./crypto.js";
 import { getWasm } from "./wasm-loader.js";
 import { validateSetLiquidationConfig } from "./liquidation-config.js";
@@ -1206,6 +1212,77 @@ export function accountViewFromWasm(value: unknown): AccountView {
       reason: u.reason as UnpricedPosition["reason"],
     })),
     totalsComplete: a.totals_complete as boolean,
+  };
+}
+
+/** The version 2 financial read (`ReadKind.FinancialStateV2`). Rust owns
+ * decoding and validation; this only renames. Each account's `feeOverrideSeq`
+ * is left out when the node did not report it. */
+export function financialStateViewFromWasm(value: unknown): FinancialStateView {
+  const { state, fee_override_seq_reported: reported } = value as {
+    state: WasmRecord;
+    fee_override_seq_reported: boolean;
+  };
+  return {
+    format: state.format as number,
+    finalizedHeight: state.finalized_height as bigint,
+    finalizedTimeMs: state.finalized_time_ms as bigint,
+    accounts: (state.accounts as WasmRecord[]).map((a): AccountLedger => {
+      const feeOverride = a.fee_override as WasmRecord | undefined;
+      const rollingVolume = a.rolling_volume as WasmRecord | undefined;
+      return {
+        owner: bytesToHex(bytesOf(a.owner)),
+        balance: viewOptional(a.balance),
+        feesAccrued: viewOptional(a.fees_accrued),
+        feeOverride: feeOverride
+          ? {
+              takerFeeBps: viewOptional(feeOverride.taker_fee_bps),
+              makerFeeBps: viewOptional(feeOverride.maker_fee_bps),
+            }
+          : null,
+        rollingVolume: rollingVolume
+          ? {
+              lastUpdateMs: rollingVolume.last_update_ms as bigint,
+              volumeMicroUsdc: rollingVolume.volume_micro_usdc as bigint,
+            }
+          : null,
+        positions: (a.positions as WasmRecord[]).map((p) => ({
+          market: p.market as number,
+          side: p.side as LedgerPosition["side"],
+          size: p.size as bigint,
+          entryPrice: p.entry_price as bigint,
+          entryCost: p.entry_cost as bigint,
+          pendingFunding: p.pending_funding as bigint,
+        })),
+        ...(reported
+          ? { feeOverrideSeq: viewOptional<bigint>(a.fee_override_seq) }
+          : {}),
+      };
+    }),
+    markets: (state.markets as WasmRecord[]).map((m): MarketLedger => ({
+      market: m.market as number,
+      poolId: m.pool_id as number,
+      szDecimals: m.sz_decimals as number,
+      makerFeeBps: m.maker_fee_bps as number,
+      takerFeeBps: m.taker_fee_bps as number,
+      feeTiers: (m.fee_tiers as WasmRecord[]).map((t) => ({
+        min30dVolumeMicroUsdc: t.min_30d_volume_micro_usdc as bigint,
+        makerFeeTenthBps: t.maker_fee_tenth_bps as number,
+        takerFeeTenthBps: t.taker_fee_tenth_bps as number,
+      })),
+      fundingIntervalMs: viewOptional(m.funding_interval_ms),
+      maxFundingRateBps: m.max_funding_rate_bps as number,
+      cumulativeFunding: viewOptional(m.cumulative_funding),
+      fundingRateBps: viewOptional(m.funding_rate_bps),
+      lastFundingTimeMs: viewOptional(m.last_funding_time_ms),
+      markPriceEwma: viewOptional(m.mark_price_ewma),
+      fundingRate: viewOptional(m.funding_rate),
+    })),
+    feePoolBalance: viewOptional(state.fee_pool_balance),
+    insurancePools: (state.insurance_pools as WasmRecord[]).map((p) => ({
+      poolId: p.pool_id as number,
+      balance: viewOptional(p.balance),
+    })),
   };
 }
 
