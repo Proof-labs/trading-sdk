@@ -791,3 +791,50 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(classify_error_name, m)?)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_sdk::{LocalSigner, Signer, SignerError};
+
+    struct WrongKeySigner;
+
+    impl Signer for WrongKeySigner {
+        fn public_key(&self) -> [u8; 32] {
+            LocalSigner::from_bytes(&[1; 32]).public_key()
+        }
+
+        fn try_sign(&self, message: &[u8]) -> Result<[u8; 64], SignerError> {
+            LocalSigner::from_bytes(&[2; 32]).try_sign(message)
+        }
+    }
+
+    #[test]
+    fn signing_handle_raises_value_error_for_a_wrong_key_bridge_signature() -> PyResult<()> {
+        Python::initialize();
+        Python::attach(|py| {
+            let handle = Py::new(
+                py,
+                SigningHandle {
+                    signer: Box::new(WrongKeySigner),
+                },
+            )?;
+            let fields = PyDict::new(py);
+            fields.set_item("kind", "pause_bridge")?;
+            fields.set_item("deployment_id", PyBytes::new(py, &[0xa1; 32]))?;
+            fields.set_item("chain_id", PyBytes::new(py, &[0xc7; 32]))?;
+            fields.set_item("registry_epoch", 2)?;
+            fields.set_item("signed_at_ms", 5)?;
+
+            let Err(err) = handle.call_method1(py, "sign_bridge_message", (fields,)) else {
+                panic!("a wrong-key bridge signature must be refused");
+            };
+            assert!(err.is_instance_of::<PyValueError>(py));
+            assert_eq!(
+                err.value(py).str()?.to_str()?,
+                "signer returned a signature that does not verify against its public key"
+            );
+            Ok(())
+        })
+    }
+}

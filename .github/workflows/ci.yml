@@ -311,6 +311,8 @@ jobs:
       # Pre-install the pinned build backend + test runner (served from the pip
       # cache), so the wheel build below skips isolated-env setup and re-fetch.
       - run: pip install "maturin>=1.7,<2" pytest
+      - name: Test native signing handle
+        run: cargo test -p proof-trading-sdk-pyo3
       # Build the PyO3 extension from the Rust core and install the package.
       # `--no-build-isolation` reuses the maturin above; the Rust compile is
       # restored from the shared rust-cache.
