@@ -16,6 +16,12 @@ mod callback_signer;
 #[cfg(feature = "pkcs11")]
 mod pkcs11;
 
+/// `RegisterKey` only goes in a version 3 envelope, signed by its own key.
+fn check_inline_signable(action_type: u8) -> PyResult<()> {
+    core_sdk::registered::check_inline_signable(action_type)
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
 fn map_err(e: ExecError) -> PyErr {
     PyValueError::new_err(format!("{e:?}"))
 }
@@ -112,6 +118,7 @@ impl SigningHandle {
         action_payload: &[u8],
         seq: u64,
     ) -> PyResult<Bound<'py, PyBytes>> {
+        check_inline_signable(action_type)?;
         let chain_id_arr: [u8; 32] = chain_id
             .try_into()
             .map_err(|_| PyValueError::new_err("chain_id must be exactly 32 bytes"))?;
@@ -161,6 +168,7 @@ fn sign_and_encode<'py>(
     seq: u64,
     secret_key: &[u8],
 ) -> PyResult<Bound<'py, PyBytes>> {
+    check_inline_signable(action_type)?;
     let chain_id_arr: [u8; 32] = chain_id
         .try_into()
         .map_err(|_| PyValueError::new_err("chain_id must be exactly 32 bytes"))?;

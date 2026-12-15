@@ -89,6 +89,23 @@ pub enum RegisteredSignError {
 
 impl std::error::Error for RegisteredSignError {}
 
+/// The engine refuses `RegisterKey` in a version 2 envelope: the key it
+/// registers must sign it, through [`sign_and_encode`].
+#[derive(Debug, derive_more::Display)]
+#[display("RegisterKey must be signed by the key it registers, in a version 3 envelope (sign_and_encode_registered)")]
+pub struct RegisterKeyNeedsRegisteredSigner;
+
+impl std::error::Error for RegisterKeyNeedsRegisteredSigner {}
+
+/// Refuse to sign `action_type` into a version 2 envelope when the engine
+/// would refuse it there.
+pub fn check_inline_signable(action_type: u8) -> Result<(), RegisterKeyNeedsRegisteredSigner> {
+    if action_type == crate::codec::ActionType::RegisterKey as u8 {
+        return Err(RegisterKeyNeedsRegisteredSigner);
+    }
+    Ok(())
+}
+
 /// Sign an already-encoded payload with `key` and encode the version 3
 /// envelope.
 pub fn sign_and_encode_payload(
@@ -205,6 +222,45 @@ mod tests {
             sign_and_encode(&CHAIN, &register_key_action(&key), 1_780_000_000_000, &key).unwrap();
         let hex: String = tx.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(hex, FROZEN.trim());
+    }
+
+    /// The engine's verifier (`verify_registered`, aws-lc-rs for ML-DSA-65)
+    /// accepts what the SDK signs, and refuses it on another chain.
+    #[test]
+    fn the_engine_verifier_accepts_sdk_signatures() {
+        for scheme in Scheme::ALL {
+            let key = RegisteredKey::from_seed(scheme, &[5; 32]);
+            let tx = sign_and_encode(&CHAIN, &register_key_action(&key), 11, &key).unwrap();
+            let raw = codec::decode_tx_raw(&tx).unwrap();
+            let TxSigner::Registered(signed) = &raw.signer else {
+                panic!("version 3 envelope");
+            };
+            let verify = |chain: &[u8; 32]| {
+                crypto::verify_registered(
+                    chain,
+                    &key.public_key(),
+                    signed.signature(),
+                    raw.action_type,
+                    raw.seq,
+                    &raw.payload,
+                )
+            };
+            assert!(verify(&CHAIN).is_ok(), "{scheme:?}");
+            assert!(verify(&[1; 32]).is_err(), "{scheme:?}");
+        }
+    }
+
+    #[test]
+    fn register_key_refuses_the_inline_signer() {
+        let key = RegisteredKey::from_seed(Scheme::Ed25519, &[4; 32]);
+        let err = crate::signer::sign_action(
+            &crate::LocalSigner::from_bytes(&[4; 32]),
+            &CHAIN,
+            &register_key_action(&key),
+            1,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("version 3"), "{err}");
     }
 
     #[test]

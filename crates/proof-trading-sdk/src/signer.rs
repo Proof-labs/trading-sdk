@@ -112,6 +112,8 @@ pub fn sign_action(
     // (action_type, payload) from an unsigned envelope and sign the preimage.
     let unsigned = codec::encode_signed_tx(action, seq, &public_key, &[0; 64]).map_err(encode)?;
     let raw = codec::decode_tx_raw(&unsigned).map_err(encode)?;
+    crate::registered::check_inline_signable(raw.action_type)
+        .map_err(|e| SignActionError::Encode(e.to_string()))?;
     let msg = crypto::signing_message(chain_id, raw.action_type, seq, &raw.payload);
     let signature = signer.try_sign(&msg).map_err(SignActionError::Signer)?;
     codec::encode_signed_tx_raw(raw.action_type, &raw.payload, seq, &public_key, &signature)

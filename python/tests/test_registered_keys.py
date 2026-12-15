@@ -26,3 +26,11 @@ def test_register_key_signed_by_the_key(scheme, key_len, sig_len):
 def test_unknown_scheme_is_refused():
     with pytest.raises(ValueError, match="unknown signature scheme"):
         pts.registered_public_key(3, bytes(32))
+
+
+def test_register_key_is_refused_in_a_version_2_envelope():
+    seed = bytes([6]) * 32
+    action = pts.RegisterKey(scheme=1, key=pts.registered_public_key(1, seed))
+    action_type, payload = pts.encode_action(action)
+    with pytest.raises(ValueError, match="version 3"):
+        pts.sign_and_encode(UNBOUND, action_type, payload, 1, seed)

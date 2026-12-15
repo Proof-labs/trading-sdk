@@ -68,6 +68,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **All three SDKs:** the version 2 signers (`signAndEncode`,
+  `ExchangeClient.signTx` / `submitTx`, Python `sign_and_encode`, Rust
+  `sign_action`) refuse `RegisterKey`, which the engine refuses in a version 2
+  envelope, and name the registered signer instead.
 - **TypeScript (breaking type):** `decodeTx` returns `DecodedTx`, a union on
   `version`: version 2 carries `pubkey`, version 3 the signer's `address`.
   Narrow on `version` before reading `pubkey`. Python `decode_tx` returns
