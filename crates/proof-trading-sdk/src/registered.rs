@@ -194,6 +194,19 @@ mod tests {
         inner.verifying_key().verify(&msg, &signature).unwrap();
     }
 
+    /// exchange-wire `register_key_frozen_vector`: the Ed25519 key of seed
+    /// `0x42` × 32 registers itself on the unbound chain at seq
+    /// 1,780,000,000,000.
+    #[test]
+    fn register_key_matches_the_engine_frozen_vector() {
+        const FROZEN: &str = include_str!("../../spec/golden-vectors/register_key_ed25519.hex");
+        let key = RegisteredKey::from_seed(Scheme::Ed25519, &[0x42; 32]);
+        let tx =
+            sign_and_encode(&CHAIN, &register_key_action(&key), 1_780_000_000_000, &key).unwrap();
+        let hex: String = tx.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex, FROZEN.trim());
+    }
+
     #[test]
     fn signing_is_deterministic() {
         let key = RegisteredKey::from_seed(Scheme::MlDsa65, &[1; 32]);
