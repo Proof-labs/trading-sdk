@@ -30,6 +30,17 @@ const FROZEN_V3 = readFileSync(
   "utf8",
 ).trim();
 
+/** proof-wire's frozen `vectors/register_key_ed25519.hex`, copied byte for
+ *  byte: the Ed25519 key of seed `0x42` × 32 registers itself on the unbound
+ *  chain at seq 1,780,000,000,000. */
+const FROZEN_REGISTER_KEY = readFileSync(
+  new URL(
+    "../crates/spec/golden-vectors/register_key_ed25519.hex",
+    import.meta.url,
+  ),
+  "utf8",
+).trim();
+
 const REVOKE: Action = {
   type: "RevokeAgent",
   data: {
@@ -63,6 +74,21 @@ describe("version 3 envelopes", () => {
     expect(
       encodeRegisteredTx(REVOKE, seq, decoded.address, decoded.signature),
     ).toEqual(wire);
+  });
+
+  it("reproduce the engine's frozen RegisterKey vector", () => {
+    const key = {
+      scheme: KeyScheme.Ed25519,
+      seed: new Uint8Array(32).fill(0x42),
+    };
+    const action: Action = {
+      type: "RegisterKey",
+      data: { key: registeredPublicKey(key) },
+    };
+    const seq = 1_780_000_000_000n;
+    const wire = signAndEncodeRegistered(UNBOUND_CHAIN_ID, action, seq, key);
+    expect(bytesToHex(wire)).toBe(FROZEN_REGISTER_KEY);
+    expect(decodeTx(hexToBytes(FROZEN_REGISTER_KEY)).action).toEqual(action);
   });
 
   it.each([KeyScheme.Ed25519, KeyScheme.MlDsa65])(

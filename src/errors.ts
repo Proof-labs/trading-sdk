@@ -812,7 +812,7 @@ const TABLE: Record<number, ExecErrorInfo> = {
   161: {
     name: "ValidatorSetRefused",
     description:
-      "A SetValidators the engine cannot apply: an empty or duplicated set, an address with no registered key, a chain with no recorded validator set, or a change still pending. The refusal names which.",
+      "A SetValidators the engine cannot apply: an empty or duplicated set, more than 100 addresses, an address with no registered key, a chain with no recorded validator set, or a change still pending. The refusal names which.",
   },
   255: { name: "InternalError", description: "unexpected runtime failure" },
 };
