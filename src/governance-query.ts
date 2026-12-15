@@ -285,6 +285,7 @@ export const ACTION_TAG_BY_KIND: Record<DecodedAdminAction["kind"], number> = {
   SetBridgePayoutConfig: 33,
   SetDepositReceiptLimit: 34,
   SetWithdrawalPolicy: 37,
+  SetValidators: 38,
 };
 
 /** The typed inner operation a proposal carries, decoded as the wire's

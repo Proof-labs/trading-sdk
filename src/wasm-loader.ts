@@ -100,6 +100,31 @@ export interface WasmCore {
     seq: bigint,
     secretKey: Uint8Array,
   ): Uint8Array;
+  sign_and_encode_registered(
+    chainId: Uint8Array,
+    actionType: number,
+    payload: Uint8Array,
+    seq: bigint,
+    scheme: number,
+    seed: Uint8Array,
+  ): Uint8Array;
+  registered_signing_message(
+    chainId: Uint8Array,
+    actionType: number,
+    seq: bigint,
+    address: Uint8Array,
+    payload: Uint8Array,
+  ): Uint8Array;
+  encode_registered_tx(
+    actionType: number,
+    payload: Uint8Array,
+    seq: bigint,
+    address: Uint8Array,
+    signature: Uint8Array,
+  ): Uint8Array;
+  check_registered_envelope(bytes: Uint8Array): void;
+  registered_public_key(scheme: number, seed: Uint8Array): Uint8Array;
+  registered_address(scheme: number, publicKey: Uint8Array): Uint8Array;
   pubkey_to_owner(pubkey: Uint8Array): Uint8Array;
   chain_id_from_string(chainId: string): Uint8Array;
   admin_proposal_content_hash(

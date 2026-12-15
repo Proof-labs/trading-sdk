@@ -429,6 +429,7 @@ describe("SetOperatorReceiptRegistry signature floor (DEC-254)", () => {
       new Uint8Array(32).fill(7),
     );
     const tx = decodeTx(wire);
+    if (tx.version !== 2) throw new Error("expected a version 2 envelope");
     expect(tx.action).toEqual(stored);
     expect(encodeSignedTx(stored, tx.seq, tx.pubkey, tx.signature)).toEqual(
       wire,

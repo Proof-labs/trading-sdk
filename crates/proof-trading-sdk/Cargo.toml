@@ -30,6 +30,9 @@ rmpv = { version = "1.3.1", features = ["with-serde"] }
 # name, so the pin cannot move (#123).
 proof-wire = { version = "17", git = "https://github.com/Proof-labs/wire.git", rev = "1e0ce326d3ce0847b9909e75e7c1cf5aa4c4f32a", features = ["bridge"] }
 ed25519-dalek = { version = "2", features = ["rand_core", "zeroize"] }
+# ML-DSA-65 (FIPS 204) for registered keys: pure Rust, so the WASM and PyO3
+# builds sign it too. Signing is deterministic, so no RNG crosses into WASM.
+ml-dsa = { version = "0.1.3", default-features = false, features = ["alloc", "zeroize"] }
 # SHA-256 for the admin-proposal content hash (§2.4) — must match exchange-core.
 sha2 = "0.11"
 base64 = "0.22"

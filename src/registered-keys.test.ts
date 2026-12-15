@@ -1,0 +1,169 @@
+// Registered keys sign version 3 envelopes: `RegisterKey` (0x39) and every
+// action after it, for Ed25519 and ML-DSA-65.
+
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  decodeTx,
+  encodePayloadBytes,
+  encodeRegisteredTx,
+  registeredSigningMessage,
+  signAndEncodeRegistered,
+} from "./codec.js";
+import { bytesToHex, hexToBytes, UNBOUND_CHAIN_ID } from "./crypto.js";
+import { ACTION_TAG_BY_KIND } from "./governance-query.js";
+import {
+  generateRegisteredKey,
+  registeredAddress,
+  registeredPublicKey,
+} from "./registered-keys.js";
+import { KeyScheme, type Action } from "./types.js";
+
+/** proof-wire's frozen `vectors/registered_envelope_ed25519.hex`, copied byte
+ *  for byte: Ed25519 key `0x42` × 32 signs a `RevokeAgent` (owner `0x11` × 20,
+ *  agent `0x22` × 32) on the unbound chain at seq 1,780,000,000,000. */
+const FROZEN_V3 = readFileSync(
+  new URL(
+    "../crates/spec/golden-vectors/registered_envelope_ed25519.hex",
+    import.meta.url,
+  ),
+  "utf8",
+).trim();
+
+const REVOKE: Action = {
+  type: "RevokeAgent",
+  data: {
+    owner: new Uint8Array(20).fill(0x11),
+    agentPubkey: new Uint8Array(32).fill(0x22),
+  },
+};
+
+const SIGNATURE_LENGTH = {
+  [KeyScheme.Ed25519]: 64,
+  [KeyScheme.MlDsa65]: 3309,
+};
+
+describe("version 3 envelopes", () => {
+  it("reproduce the engine's frozen Ed25519 vector", () => {
+    const key = {
+      scheme: KeyScheme.Ed25519,
+      seed: new Uint8Array(32).fill(0x42),
+    };
+    const seq = 1_780_000_000_000n;
+    const wire = signAndEncodeRegistered(UNBOUND_CHAIN_ID, REVOKE, seq, key);
+    expect(bytesToHex(wire)).toBe(FROZEN_V3);
+
+    const decoded = decodeTx(hexToBytes(FROZEN_V3));
+    if (decoded.version !== 3) throw new Error("expected a version 3 envelope");
+    expect(decoded.action).toEqual(REVOKE);
+    expect(decoded.seq).toBe(seq);
+    expect(decoded.address).toEqual(
+      registeredAddress(registeredPublicKey(key)),
+    );
+    expect(
+      encodeRegisteredTx(REVOKE, seq, decoded.address, decoded.signature),
+    ).toEqual(wire);
+  });
+
+  it.each([KeyScheme.Ed25519, KeyScheme.MlDsa65])(
+    "register a scheme %i key signed by that key",
+    (scheme) => {
+      const key = generateRegisteredKey(scheme);
+      const publicKey = registeredPublicKey(key);
+      const action: Action = { type: "RegisterKey", data: { key: publicKey } };
+      const wire = signAndEncodeRegistered(UNBOUND_CHAIN_ID, action, 7n, key);
+      const decoded = decodeTx(wire);
+      if (decoded.version !== 3) throw new Error("expected version 3");
+      expect(decoded.action).toEqual(action);
+      expect(decoded.address).toEqual(registeredAddress(publicKey));
+      expect(decoded.address[0]).toBe(scheme);
+      expect(decoded.signature.length).toBe(SIGNATURE_LENGTH[scheme]);
+    },
+  );
+
+  it("sign ML-DSA-65 deterministically from the seed", () => {
+    const key = { scheme: KeyScheme.MlDsa65, seed: new Uint8Array(32).fill(1) };
+    expect(registeredPublicKey(key).bytes.length).toBe(1952);
+    expect(signAndEncodeRegistered(UNBOUND_CHAIN_ID, REVOKE, 1n, key)).toEqual(
+      signAndEncodeRegistered(UNBOUND_CHAIN_ID, REVOKE, 1n, key),
+    );
+  });
+
+  it("refuse a signature of the wrong length for the address scheme", () => {
+    const key = { scheme: KeyScheme.MlDsa65, seed: new Uint8Array(32).fill(2) };
+    const address = registeredAddress(registeredPublicKey(key));
+    expect(() =>
+      encodeRegisteredTx(REVOKE, 1n, address, new Uint8Array(64)),
+    ).toThrow(/signature/);
+    const wire = encodeRegisteredTx(REVOKE, 1n, address, new Uint8Array(3309));
+    // Swap the scheme byte to Ed25519: the 3,309-byte signature no longer fits.
+    const hex = bytesToHex(wire).replace(
+      bytesToHex(address),
+      "01" + bytesToHex(address).slice(2),
+    );
+    expect(() => decodeTx(hexToBytes(hex))).toThrow();
+  });
+
+  it("sign the bytes an external signer is handed", () => {
+    const key = {
+      scheme: KeyScheme.Ed25519,
+      seed: new Uint8Array(32).fill(0x42),
+    };
+    const address = registeredAddress(registeredPublicKey(key));
+    const msg = registeredSigningMessage(UNBOUND_CHAIN_ID, REVOKE, 9n, address);
+    const prefix = new TextEncoder().encode("ProofExchange-v4");
+    expect(msg.slice(0, 16)).toEqual(prefix);
+    expect(msg.slice(48, 50)).toEqual(Uint8Array.of(3, 0x0d));
+    expect(msg.slice(58, 78)).toEqual(address);
+  });
+});
+
+describe("SetValidators", () => {
+  it("encodes the engine's frozen inner action under tag 0x26", () => {
+    const address = new Uint8Array(20).fill(0xab);
+    address[0] = 0x02;
+    const payload = encodePayloadBytes({
+      type: "ProposeAdminAction",
+      data: {
+        proposer: new Uint8Array(20).fill(0xa1),
+        registryVersion: 1n,
+        action: { kind: "SetValidators", value: { validators: [address] } },
+      },
+    });
+    // exchange-wire `set_validators_wire_vector_frozen`: {"SetValidators":
+    // [[address]]}, the address a 20-element array.
+    const inner =
+      "81ad" +
+      bytesToHex(new TextEncoder().encode("SetValidators")) +
+      "9191dc001402" +
+      "ccab".repeat(19);
+    expect(bytesToHex(payload)).toBe(
+      "93dc0014" + "cca1".repeat(20) + "01" + inner,
+    );
+    expect(ACTION_TAG_BY_KIND.SetValidators).toBe(0x26);
+
+    const decoded = decodeTx(
+      signAndEncodeRegistered(
+        UNBOUND_CHAIN_ID,
+        {
+          type: "ProposeAdminAction",
+          data: {
+            proposer: new Uint8Array(20).fill(0xa1),
+            registryVersion: 1n,
+            action: { kind: "SetValidators", value: { validators: [address] } },
+          },
+        },
+        1n,
+        { scheme: KeyScheme.Ed25519, seed: new Uint8Array(32).fill(3) },
+      ),
+    );
+    expect(decoded.action).toEqual({
+      type: "ProposeAdminAction",
+      data: {
+        proposer: new Uint8Array(20).fill(0xa1),
+        registryVersion: 1n,
+        action: { kind: "SetValidators", value: { validators: [address] } },
+      },
+    });
+  });
+});

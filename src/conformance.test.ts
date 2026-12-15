@@ -357,6 +357,13 @@ function toAction(
           agentPubkey: bytes(input.agent_pubkey),
         },
       };
+    case ActionType.RegisterKey: {
+      const [scheme, key] = input.key as [number, number[]];
+      return {
+        type: "RegisterKey",
+        data: { key: { scheme, bytes: bytes(key) } },
+      };
+    }
     case ActionType.CreateSubAccount:
       return {
         type: "CreateSubAccount",
@@ -917,6 +924,13 @@ function toAdminAction(input: unknown): import("./types.js").AdminAction {
       },
     };
   }
+  if (v.SetValidators) {
+    const p = v.SetValidators as { validators: number[][] };
+    return {
+      kind: "SetValidators",
+      value: { validators: p.validators.map((a) => bytes(a)) },
+    };
+  }
   if (v.SetWithdrawalPolicy) {
     const p = v.SetWithdrawalPolicy as Record<string, unknown>;
     return {
@@ -1353,7 +1367,7 @@ describe("conformance vectors (TypeScript)", () => {
     // set-deposit-limit, set-market-status, update-market-fees,
     // set-account-fee-override), approve, reject, and the PauseMarket
     // emergency arm.
-    expect(govCases.length).toBe(40);
+    expect(govCases.length).toBe(41);
     for (const c of govCases) {
       // No try/catch: a missing toAction case or a byte mismatch fails loudly.
       const action = toAction(

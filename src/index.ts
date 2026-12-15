@@ -147,6 +147,10 @@ export {
   type CancelUpgrade,
   type ApproveAgent,
   type RevokeAgent,
+  KeyScheme,
+  type RegisteredPublicKey,
+  type RegisterKey,
+  type SetValidators,
   type EventOracleSource,
   type PriceComparison,
   type ResolveEvent,
@@ -445,6 +449,12 @@ export {
 // Codec
 export {
   ENVELOPE_VERSION,
+  REGISTERED_ENVELOPE_VERSION,
+  type RegisteredKey,
+  signAndEncodeRegistered,
+  registeredSigningMessage,
+  encodeRegisteredTx,
+  type DecodedTx,
   encodeSignedTx,
   signAndEncode,
   signEnvelopeFromPayload,
@@ -514,6 +524,13 @@ export {
   decodeExecError,
   execErrorName,
 } from "./errors.js";
+
+// Registered keys (version 3 envelopes)
+export {
+  generateRegisteredKey,
+  registeredPublicKey,
+  registeredAddress,
+} from "./registered-keys.js";
 
 // Crypto
 export {

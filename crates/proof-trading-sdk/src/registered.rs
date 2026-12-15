@@ -1,0 +1,206 @@
+//! Keys registered on chain, and the version 3 envelopes they sign.
+//!
+//! A registered key signs `[3, action_type, seq, address, payload, signature]`
+//! instead of carrying its public key in every transaction. The address is
+//! `scheme byte || keccak256(scheme byte || key)[..19]`, and the key signs
+//! [`crate::crypto::registered_signing_message`]. A key registers itself with
+//! [`crate::types::RegisterKey`], sent in a version 3 envelope it signs, and
+//! signs other actions from the next block.
+//!
+//! Both schemes derive from a 32-byte seed: the Ed25519 secret key, or the
+//! ML-DSA-65 `xi` of FIPS 204 `KeyGen_internal`. ML-DSA-65 signs with the
+//! deterministic variant and an empty context, which the engine's pure
+//! ML-DSA-65 verifier accepts.
+
+use ed25519_dalek::Signer as _;
+use ml_dsa::signature::Keypair as _;
+use ml_dsa::MlDsa65;
+
+use crate::codec;
+use crate::crypto;
+use crate::keys::{KeyError, KeySignature, PublicKey, Scheme};
+use crate::types::{Action, ExecError, OwnerAddress};
+
+/// A registered key's private half, derived from a 32-byte seed. The key
+/// material is zeroized on drop.
+pub enum RegisteredKey {
+    Ed25519(Box<ed25519_dalek::SigningKey>),
+    MlDsa65(Box<ml_dsa::SigningKey<MlDsa65>>),
+}
+
+impl RegisteredKey {
+    /// Derive the key for `scheme` from `seed`.
+    pub fn from_seed(scheme: Scheme, seed: &[u8; 32]) -> Self {
+        match scheme {
+            Scheme::Ed25519 => Self::Ed25519(Box::new(ed25519_dalek::SigningKey::from_bytes(seed))),
+            Scheme::MlDsa65 => {
+                Self::MlDsa65(Box::new(ml_dsa::SigningKey::from_seed(&(*seed).into())))
+            }
+        }
+    }
+
+    pub const fn scheme(&self) -> Scheme {
+        match self {
+            Self::Ed25519(_) => Scheme::Ed25519,
+            Self::MlDsa65(_) => Scheme::MlDsa65,
+        }
+    }
+
+    pub fn public_key(&self) -> PublicKey {
+        let bytes = match self {
+            Self::Ed25519(key) => key.verifying_key().to_bytes().to_vec(),
+            Self::MlDsa65(key) => key.verifying_key().encode().to_vec(),
+        };
+        PublicKey::new(self.scheme(), bytes).unwrap_or_else(|_| unreachable!())
+    }
+
+    /// The account this key signs for.
+    pub fn address(&self) -> OwnerAddress {
+        self.public_key().address()
+    }
+
+    /// Sign `msg` under the key's scheme.
+    pub fn sign(&self, msg: &[u8]) -> Result<KeySignature, RegisteredSignError> {
+        let bytes = match self {
+            Self::Ed25519(key) => key.sign(msg).to_bytes().to_vec(),
+            Self::MlDsa65(key) => key
+                .expanded_key()
+                .sign_deterministic(msg, &[])
+                .map_err(|_| RegisteredSignError::MlDsa)?
+                .encode()
+                .to_vec(),
+        };
+        KeySignature::new(self.scheme(), bytes).map_err(RegisteredSignError::Key)
+    }
+}
+
+/// Why a registered key could not sign or encode a transaction.
+#[derive(Debug, derive_more::Display)]
+pub enum RegisteredSignError {
+    #[display("encode: {_0}")]
+    Encode(ExecError),
+    #[display("{_0}")]
+    Key(KeyError),
+    /// ML-DSA rejection sampling found no signature. FIPS 204 makes this
+    /// negligibly rare.
+    #[display("ML-DSA-65 signing failed")]
+    MlDsa,
+}
+
+impl std::error::Error for RegisteredSignError {}
+
+/// Sign an already-encoded payload with `key` and encode the version 3
+/// envelope.
+pub fn sign_and_encode_payload(
+    chain_id: &[u8; 32],
+    action_type: u8,
+    payload: &[u8],
+    seq: u64,
+    key: &RegisteredKey,
+) -> Result<Vec<u8>, RegisteredSignError> {
+    let address = key.address();
+    let msg = crypto::registered_signing_message(chain_id, action_type, seq, &address, payload);
+    let signed = codec::RegisteredSignature::new(address, key.sign(&msg)?)
+        .map_err(RegisteredSignError::Key)?;
+    codec::encode_registered_tx_raw(action_type, payload, seq, &signed)
+        .map_err(RegisteredSignError::Encode)
+}
+
+/// Sign `action` with `key` and encode the version 3 envelope.
+pub fn sign_and_encode(
+    chain_id: &[u8; 32],
+    action: &Action,
+    seq: u64,
+    key: &RegisteredKey,
+) -> Result<Vec<u8>, RegisteredSignError> {
+    // The typed codec only encodes whole envelopes, so take the canonical
+    // (action_type, payload) from an unsigned one, as `sign_action` does.
+    let unsigned = codec::encode_signed_tx(action, seq, &[0; 32], &[0; 64])
+        .map_err(RegisteredSignError::Encode)?;
+    let raw = codec::decode_tx_raw(&unsigned).map_err(RegisteredSignError::Encode)?;
+    sign_and_encode_payload(chain_id, raw.action_type, &raw.payload, seq, key)
+}
+
+/// The `RegisterKey` action for `key`: sign it with [`sign_and_encode`] using
+/// the same key.
+pub fn register_key_action(key: &RegisteredKey) -> Action {
+    Action::RegisterKey(crate::types::RegisterKey {
+        key: key.public_key(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+    use crate::codec::{decode_tx, TxSigner};
+    use ml_dsa::signature::Verifier as _;
+
+    const CHAIN: [u8; 32] = crypto::UNBOUND_CHAIN_ID;
+
+    #[test]
+    fn address_leads_with_the_scheme_byte() {
+        for scheme in Scheme::ALL {
+            let key = RegisteredKey::from_seed(scheme, &[7; 32]);
+            let address = key.address();
+            assert_eq!(address.as_bytes()[0], scheme.byte());
+            assert_eq!(address.scheme(), Ok(scheme));
+            assert_eq!(key.public_key().as_bytes().len(), scheme.public_key_len());
+        }
+    }
+
+    #[test]
+    fn register_key_round_trips_for_both_schemes() {
+        for scheme in Scheme::ALL {
+            let key = RegisteredKey::from_seed(scheme, &[9; 32]);
+            let action = register_key_action(&key);
+            let tx = sign_and_encode(&CHAIN, &action, 42, &key).unwrap();
+            let decoded = decode_tx(&tx).unwrap();
+            assert_eq!(decoded.seq, 42);
+            let TxSigner::Registered(signed) = &decoded.auth.signer else {
+                panic!("version 3 envelope");
+            };
+            assert_eq!(signed.address(), &key.address());
+            assert_eq!(signed.signature().as_bytes().len(), scheme.signature_len());
+            let crate::types::Action::RegisterKey(register) = decoded.action else {
+                panic!("RegisterKey");
+            };
+            assert_eq!(register.key, key.public_key());
+        }
+    }
+
+    #[test]
+    fn ml_dsa_signature_verifies_over_the_v3_message() {
+        let key = RegisteredKey::from_seed(Scheme::MlDsa65, &[3; 32]);
+        let action = register_key_action(&key);
+        let tx = sign_and_encode(&CHAIN, &action, 5, &key).unwrap();
+        let decoded = decode_tx(&tx).unwrap();
+        let TxSigner::Registered(signed) = &decoded.auth.signer else {
+            panic!("version 3 envelope");
+        };
+        let msg = crypto::registered_signing_message(
+            &CHAIN,
+            decoded.auth.action_type,
+            5,
+            signed.address(),
+            &decoded.auth.payload,
+        );
+        let RegisteredKey::MlDsa65(inner) = &key else {
+            panic!("ML-DSA-65 key");
+        };
+        let signature =
+            ml_dsa::Signature::<MlDsa65>::try_from(signed.signature().as_bytes()).unwrap();
+        inner.verifying_key().verify(&msg, &signature).unwrap();
+    }
+
+    #[test]
+    fn signing_is_deterministic() {
+        let key = RegisteredKey::from_seed(Scheme::MlDsa65, &[1; 32]);
+        let action = register_key_action(&key);
+        assert_eq!(
+            sign_and_encode(&CHAIN, &action, 1, &key).unwrap(),
+            sign_and_encode(&CHAIN, &action, 1, &key).unwrap()
+        );
+    }
+}

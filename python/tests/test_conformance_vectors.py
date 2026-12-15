@@ -35,7 +35,13 @@ class TestCodecVectors:
     def test_payload_matches_core(self):
         seen = 0
         for n, c in _cases("codec.ndjson"):
-            payload = _native.encode_action(c["action_type"], c["input"])
+            fields = c["input"]
+            if c["case"].startswith("register_key/"):
+                # JSON has no bytes; the key's bytes cross as `bytes`, as the
+                # RegisterKey builder passes them.
+                scheme, key = fields["key"]
+                fields = {"key": (scheme, bytes(key))}
+            payload = _native.encode_action(c["action_type"], fields)
             assert payload.hex() == c["expect"]["payload_hex"], (
                 f"codec.ndjson:{n} case {c['case']!r}"
             )

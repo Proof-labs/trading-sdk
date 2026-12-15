@@ -13,6 +13,7 @@
 
 import {
   ActionType,
+  KeyScheme,
   MAX_ORDERS_PER_BATCH,
   Outcome,
   Side,
@@ -723,11 +724,42 @@ export function toWasmFields(action: DecodedAction): {
   const actionType = ActionType[action.type] as ActionTypeValue;
   const fields =
     listFieldsToWasm(action) ??
+    registerKeyToWasm(action) ??
     convertObject(action.data as unknown as Record<string, unknown>);
 
   return {
     actionType,
     fields,
+  };
+}
+
+/** `RegisterKey`'s key crosses as the wire's `[scheme, key bytes]` pair. */
+function registerKeyToWasm(
+  action: DecodedAction,
+): Record<string, unknown> | null {
+  if (action.type !== "RegisterKey") return null;
+  const { scheme, bytes } = action.data.key;
+  return { key: [scheme, bytes] };
+}
+
+function registerKeyFromWasm(
+  actionType: ActionTypeValue,
+  fields: unknown,
+): DecodedAction | null {
+  if (actionType !== ActionType.RegisterKey) return null;
+  const [scheme, bytes] = (fields as { key: [number, Uint8Array | number[]] })
+    .key;
+  if (!(scheme in KeyScheme)) {
+    throw new Error(`unknown key scheme: ${scheme}`);
+  }
+  return {
+    type: "RegisterKey",
+    data: {
+      key: {
+        scheme: scheme as KeyScheme,
+        bytes: bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes),
+      },
+    },
   };
 }
 
@@ -890,7 +922,8 @@ function fromWasmValue(camelKey: string, value: unknown): unknown {
     (camelKey === "newMembers" ||
       camelKey === "add" ||
       camelKey === "remove" ||
-      camelKey === "operatorKeys") &&
+      camelKey === "operatorKeys" ||
+      camelKey === "validators") &&
     Array.isArray(value)
   ) {
     return value.map((m) =>
@@ -973,6 +1006,8 @@ export function fromWasmFields(
 ): DecodedAction {
   const type = ACTION_TYPE_NAMES[actionType];
   if (!type) throw new Error(`unknown action_type: ${actionType}`);
+  const registerKey = registerKeyFromWasm(actionType, fields);
+  if (registerKey) return registerKey;
   const data = fromWasmObject(fields as Record<string, unknown>);
   return (fromListFields(actionType, data) ?? {
     type,

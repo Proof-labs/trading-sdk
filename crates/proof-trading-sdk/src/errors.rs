@@ -205,7 +205,7 @@ define_error_kinds! {
     145 => WithdrawalPayoutCleared ~ "The payout record names a Squads payout the dead votes already cleared from this withdrawal; record a new payout proposal instead.",
     146 => BridgeVoteInvalid ~ "A bridge vote failed verification: bad signature, or a vote naming a non-current registry epoch.",
     147 => BridgeUnauthorizedOperator ~ "The signer is not a bridge operator: no key of the named operator registry signed the payout record.",
-    148 => BridgePayoutReportInvalid ~ "A payout record failed its binding checks: the vault is unset or not the governed payout multisig, the deployment or chain is not this bridge's, or the epoch is after the current one or no longer retained.",
+    148 => BridgePayoutReportInvalid ~ "A payout record failed its binding checks: the governed Squads payout configuration is unset or its address differs from the record's vault field, the deployment or chain is not this bridge's, or the epoch is after the current one or no longer retained.",
     149 => WithdrawalQuarantined ~ "The withdrawal held a payout record of the retired lease model at the upgrade and is quarantined; it refuses payout records until operators resolve it.",
     150 => WithdrawalPayoutSlotOccupied ~ "The withdrawal already has a recorded payout; a new one needs the recorded payout voted dead first.",
     151 => DepositReceiptLimitExceeded ~ "The vote-credited deposit would pass the SetDepositReceiptLimit per-deposit maximum or rolling-window cap; the agreed deposit is parked or queued instead, and the queue credits it once the window has room.",
@@ -219,6 +219,8 @@ define_error_kinds! {
     // 158 was DirectCustodyClosed, retired with the direct Deposit and
     // Withdraw; never reassigned.
     159 => EventSettlesByQuorum ~ "ResolveEvent for an event no MarketOracle rule decides. Settle it through the admin quorum's SettleEvent or VoidEvent.",
+    160 => KeyNotRegistered ~ "The version 3 envelope names an address with no registered key. Send RegisterKey first; the key can sign from the next block.",
+    161 => ValidatorSetRefused ~ "A SetValidators the engine cannot apply: an empty or duplicated set, an address with no registered key, a chain with no recorded validator set, or a change still pending. The refusal names which.",
     255 => InternalError                ~ "Catch-all for unexpected runtime failures (panics caught by the FFI boundary, etc.). Treat as a server bug.",
 }
 
@@ -593,6 +595,10 @@ mod exec_error_meaning_tests {
             ExecError::EventSettlesByQuorum {
                 event_id: crate::types::EventId(0),
             },
+            ExecError::KeyNotRegistered {
+                owner: crate::types::OwnerAddress::new([0x02; 20]),
+            },
+            ExecError::ValidatorSetRefused(crate::types::ValidatorSetRefusal::Empty),
         ]
     }
 
@@ -619,6 +625,30 @@ mod exec_error_meaning_tests {
         for retired in [70, 76, 113, 123, 157, 158] {
             assert_eq!(ErrorKind::from_code(retired), None);
         }
+    }
+
+    /// The registered-key codes decode to their own kinds with the wire's
+    /// meanings.
+    #[test]
+    fn codes_160_and_161_match_the_wire() {
+        let pairs = [
+            (
+                ExecError::KeyNotRegistered {
+                    owner: crate::types::OwnerAddress::new([0x02; 20]),
+                },
+                ErrorKind::KeyNotRegistered,
+            ),
+            (
+                ExecError::ValidatorSetRefused(crate::types::ValidatorSetRefusal::ChangePending),
+                ErrorKind::ValidatorSetRefused,
+            ),
+        ];
+        for (e, kind) in pairs {
+            assert_eq!(ErrorKind::from_code(e.code()), Some(kind));
+            assert_eq!(kind.meaning(), e.meaning());
+        }
+        assert_eq!(ErrorKind::KeyNotRegistered.code(), 160);
+        assert_eq!(ErrorKind::ValidatorSetRefused.code(), 161);
     }
 
     /// Each unpriced reason keeps its own code, name and the wire's meaning.
@@ -851,7 +881,7 @@ mod exec_error_meaning_tests {
         let mut codes: Vec<u32> = ERROR_KINDS.iter().map(|kind| kind.code()).collect();
         codes.sort();
         codes.dedup();
-        let expected: Vec<u32> = (1u32..=159)
+        let expected: Vec<u32> = (1u32..=161)
             .filter(|c| !matches!(c, 24 | 25 | 30 | 31 | 36 | 41 | 70 | 76 | 78..=81 | 90 | 91 | 101 | 112 | 113 | 117..=123 | 126..=129 | 152 | 157 | 158))
             .chain(std::iter::once(255))
             .collect();

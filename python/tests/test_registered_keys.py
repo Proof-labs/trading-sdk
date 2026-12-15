@@ -1,0 +1,28 @@
+"""Registered keys sign version 3 envelopes, starting with their own
+RegisterKey."""
+
+import pytest
+
+import proof_trading_sdk as pts
+
+UNBOUND = bytes(32)
+
+
+@pytest.mark.parametrize(("scheme", "key_len", "sig_len"), [(1, 32, 64), (2, 1952, 3309)])
+def test_register_key_signed_by_the_key(scheme, key_len, sig_len):
+    seed = bytes([7]) * 32
+    key = pts.registered_public_key(scheme, seed)
+    assert len(key) == key_len
+    action = pts.RegisterKey(scheme=scheme, key=key)
+    action_type, payload = pts.encode_action(action)
+    tx = pts.sign_and_encode_registered(UNBOUND, action_type, payload, 5, scheme, seed)
+    decoded = pts.decode_tx(tx)
+    assert decoded["version"] == 3
+    assert decoded["address"][0] == scheme
+    assert len(decoded["signature"]) == sig_len
+    assert decoded["payload"] == payload
+
+
+def test_unknown_scheme_is_refused():
+    with pytest.raises(ValueError, match="unknown signature scheme"):
+        pts.registered_public_key(3, bytes(32))

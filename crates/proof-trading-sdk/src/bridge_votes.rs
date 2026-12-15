@@ -679,12 +679,15 @@ mod tests {
         )
         .expect("the vote encodes");
         let raw = codec::decode_tx_raw(&wire).expect("the envelope decodes");
+        let codec::TxSigner::InlineEd25519 { pubkey, signature } = &raw.signer else {
+            panic!("a vote travels in a version 2 envelope");
+        };
         // The envelope path signs DOMAIN || chain || type || seq || payload;
         // the vote signature is over the bare vote preimage, so swapping the
         // conventions must fail closed.
         assert!(crypto::verify_signature(
             &CHAIN,
-            &raw.pubkey,
+            pubkey,
             vote.signature.as_bytes(),
             raw.action_type,
             1,
@@ -693,8 +696,8 @@ mod tests {
         .is_err());
         assert!(crypto::verify_signature(
             &CHAIN,
-            &raw.pubkey,
-            &raw.signature,
+            pubkey,
+            signature,
             raw.action_type,
             1,
             &raw.payload,
