@@ -1180,6 +1180,21 @@ class RevokeAgent(Action):
         return {"owner": self.owner, "agent_pubkey": self.agent_pubkey}
 
 
+@dataclass
+class RegisterKey(Action):
+    """Registers a public key under its address so it can sign version 3
+    envelopes from the next block. Sign it with ``sign_and_encode_registered``
+    using the key it registers; the engine refuses it in a version 2
+    envelope."""
+
+    ACTION_NAME = "RegisterKey"
+    scheme: int
+    key: bytes
+
+    def fields(self) -> dict[str, Any]:
+        return {"key": (self.scheme, self.key)}
+
+
 # ── Withdrawals ───────────────────────────────────────────────────────────────
 
 
@@ -1600,6 +1615,7 @@ __all__ = [
     "CancelPositionTriggers",
     "ApproveAgent",
     "RevokeAgent",
+    "RegisterKey",
     "WithdrawRequest",
     "DepositLocator",
     "VoteWithdrawalPaid",

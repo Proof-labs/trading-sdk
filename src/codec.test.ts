@@ -787,7 +787,9 @@ describe("codec v2 signing", () => {
     };
 
     const bytes = signAndEncode(UNBOUND_CHAIN_ID, action, 5n, privateKey);
-    const { pubkey, signature } = decodeTx(bytes);
+    const decoded = decodeTx(bytes);
+    if (decoded.version !== 2) throw new Error("expected a version 2 envelope");
+    const { pubkey, signature } = decoded;
 
     // Reconstruct the signing message and verify
     // The signAndEncode function encodes the payload, so we need to reconstruct it

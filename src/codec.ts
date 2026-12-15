@@ -2,6 +2,7 @@ import { Decoder } from "@msgpack/msgpack";
 import {
   type Action,
   ActionType,
+  type KeyScheme,
   type ActionTypeValue,
   type AdminAction,
   type DecodedAdminAction,
@@ -42,6 +43,15 @@ import { checkActionType, checkSeq, DOMAIN_PREFIX } from "./crypto.js";
  * version is `2`, the signing layout is v3.
  */
 export const ENVELOPE_VERSION = 2;
+
+/**
+ * Envelope version of a transaction signed by a registered key:
+ * `[3, actionType, seq, address(20), payload, signature]`. The address's
+ * first byte is the key's scheme, which sets the signature length. The key
+ * signs `"ProofExchange-v4" || chain_id || 3 || actionType || seq_be ||
+ * address || payload`.
+ */
+export const REGISTERED_ENVELOPE_VERSION = 3;
 
 // Only the OUTER signed-envelope array is still read with @msgpack — that is a
 // trivial positional read (version/type/seq/payload-bytes/pubkey/sig), not the
@@ -203,6 +213,81 @@ export function signEnvelopeFromPayload(
   );
 }
 
+/** A registered key's private half: the 32-byte seed its scheme derives the
+ *  key from (the Ed25519 secret key, or the ML-DSA-65 FIPS 204 seed). */
+export interface RegisteredKey {
+  scheme: KeyScheme;
+  seed: Uint8Array;
+}
+
+/**
+ * Sign an action with a registered key and encode it as a version 3
+ * envelope. `RegisterKey` must be signed by the key it registers; any other
+ * action signs from the block after the key registered. ML-DSA-65 signs
+ * deterministically, so the same inputs give the same bytes.
+ */
+export function signAndEncodeRegistered(
+  chainId: Uint8Array,
+  action: Action,
+  seq: bigint,
+  key: RegisteredKey,
+): Uint8Array {
+  requireOperatorReceiptSignatureFloor(action);
+  const { actionType, fields } = toWasmFields(action);
+  const wasm = getWasm();
+  const payload = wasm.encode_payload(actionType, fields);
+  return wasm.sign_and_encode_registered(
+    chainId,
+    actionType,
+    payload,
+    checkSeq(seq),
+    key.scheme,
+    key.seed,
+  );
+}
+
+/**
+ * The bytes a registered key signs for `action`, for a signer that holds the
+ * key outside this process. Pass its signature to `encodeRegisteredTx`.
+ */
+export function registeredSigningMessage(
+  chainId: Uint8Array,
+  action: Action,
+  seq: bigint,
+  address: Uint8Array,
+): Uint8Array {
+  const { actionType, fields } = toWasmFields(action);
+  const wasm = getWasm();
+  const payload = wasm.encode_payload(actionType, fields);
+  return wasm.registered_signing_message(
+    chainId,
+    actionType,
+    checkSeq(seq),
+    address,
+    payload,
+  );
+}
+
+/** Encode a version 3 envelope from a signature by the key registered under
+ *  `address`. The signature length must match the address's scheme. */
+export function encodeRegisteredTx(
+  action: Action,
+  seq: bigint,
+  address: Uint8Array,
+  signature: Uint8Array,
+): Uint8Array {
+  const { actionType, fields } = toWasmFields(action);
+  const wasm = getWasm();
+  const payload = wasm.encode_payload(actionType, fields);
+  return wasm.encode_registered_tx(
+    actionType,
+    payload,
+    checkSeq(seq),
+    address,
+    signature,
+  );
+}
+
 /** Immutable proposal context committed by the §2.4 content hash. Field for
  *  field the hash preimage — see `ApproveAdminAction`, which carries the same
  *  context plus the hash itself. */
@@ -291,36 +376,45 @@ function toBigInt(v: unknown): bigint {
   throw new Error(`expected number/bigint, got ${typeof v}: ${v}`);
 }
 
-/** Decode wire bytes into an action + sequence number + auth fields. */
-export function decodeTx(bytes: Uint8Array): {
+/** A decoded wire envelope. Version 2 carries the Ed25519 key that signed
+ *  it; version 3 names the address of the registered key that signed it. */
+export type DecodedTx = {
   action: DecodedAction;
   seq: bigint;
-  version: number;
-  pubkey: Uint8Array;
   signature: Uint8Array;
-} {
+} & (
+  | { version: typeof ENVELOPE_VERSION; pubkey: Uint8Array }
+  | { version: typeof REGISTERED_ENVELOPE_VERSION; address: Uint8Array }
+);
+
+/** Decode wire bytes into an action + sequence number + auth fields. */
+export function decodeTx(bytes: Uint8Array): DecodedTx {
   rejectFloats(bytes);
   const envelope = decoder.decode(bytes) as unknown[];
   const version = envelope[0] as number;
-  if (version !== ENVELOPE_VERSION) {
+  if (version !== ENVELOPE_VERSION && version !== REGISTERED_ENVELOPE_VERSION) {
     throw new Error(`unsupported version: ${version}`);
+  }
+  // The core checks a version 3 envelope's address scheme and signature
+  // length before any field here is trusted.
+  if (version === REGISTERED_ENVELOPE_VERSION) {
+    getWasm().check_registered_envelope(bytes);
   }
   const actionType = envelope[1] as ActionTypeValue;
   const seq = toBigInt(envelope[2]);
-  const payloadBytes = envelope[3] as Uint8Array;
+  const payloadBytes = (
+    version === ENVELOPE_VERSION ? envelope[3] : envelope[4]
+  ) as Uint8Array;
   // The action payload is decoded by the WASM core (authoritative), then mapped
   // back to the TS `Action` shape by the adapter.
   const action = fromWasmFields(
     actionType,
     getWasm().decode_payload(actionType, payloadBytes),
   );
-  return {
-    action,
-    seq,
-    version,
-    pubkey: envelope[4] as Uint8Array,
-    signature: envelope[5] as Uint8Array,
-  };
+  const signature = envelope[5] as Uint8Array;
+  return version === ENVELOPE_VERSION
+    ? { action, seq, version, pubkey: envelope[4] as Uint8Array, signature }
+    : { action, seq, version, address: envelope[3] as Uint8Array, signature };
 }
 
 // ---------------------------------------------------------------------------

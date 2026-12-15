@@ -19,6 +19,8 @@ from proof_trading_sdk._native import (
     load_key_from_pkcs11,
     pubkey_to_owner,
     sign_and_encode,
+    registered_public_key,
+    sign_and_encode_registered,
     verify_signature,
 )
 
@@ -73,6 +75,7 @@ from proof_trading_sdk.actions import (  # noqa: F401
     CancelPositionTriggers,
     ApproveAgent,
     RevokeAgent,
+    RegisterKey,
     WithdrawRequest,
     DepositLocator,
     SetUserMarketLeverage,
@@ -255,6 +258,8 @@ __all__ = [
     "SigningHandle",
     "ExternalSigner",
     "pubkey_to_owner",
+    "registered_public_key",
+    "sign_and_encode_registered",
     "sign_and_encode",
     "verify_signature",
     "actions",
@@ -293,6 +298,7 @@ __all__ = [
     "CancelPositionTriggers",
     "ApproveAgent",
     "RevokeAgent",
+    "RegisterKey",
     "WithdrawRequest",
     "DepositLocator",
     "SetUserMarketLeverage",

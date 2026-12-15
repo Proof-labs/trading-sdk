@@ -58,7 +58,7 @@
 //! [`proof-wire`]: https://github.com/Proof-labs/wire
 
 pub use proof_wire::{
-    abci_event, bridge, codec, crypto, liquidation_config, liquidation_progress,
+    abci_event, bridge, codec, crypto, keys, liquidation_config, liquidation_progress,
     liquidation_report, margin_offsets, market_settings, query_v2, triggers, types,
 };
 
@@ -77,6 +77,7 @@ pub mod market_snapshot;
 pub mod msgpack;
 pub mod query;
 pub mod reads;
+pub mod registered;
 pub mod signer;
 pub mod ticker;
 pub mod wire;

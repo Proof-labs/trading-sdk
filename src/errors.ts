@@ -243,6 +243,11 @@ export enum ExecErrorCode {
   /** A `ResolveEvent` for an event no `MarketOracle` rule decides: it
    *  settles only through the admin quorum's `SettleEvent` or `VoidEvent`. */
   EventSettlesByQuorum = 159,
+  /** A version 3 envelope names an address with no registered key. Send
+   *  `RegisterKey` first; the key signs from the next block. */
+  KeyNotRegistered = 160,
+  /** A `SetValidators` the engine cannot apply; the log names the refusal. */
+  ValidatorSetRefused = 161,
   InternalError = 255,
 }
 
@@ -757,7 +762,7 @@ const TABLE: Record<number, ExecErrorInfo> = {
   148: {
     name: "BridgePayoutReportInvalid",
     description:
-      "A payout record failed its binding checks: the vault is unset or not the governed payout multisig, the deployment or chain is not this bridge's, or the epoch is after the current one or no longer retained.",
+      "A payout record failed its binding checks: the governed Squads payout configuration is unset or its address differs from the record's vault field, the deployment or chain is not this bridge's, or the epoch is after the current one or no longer retained.",
   },
   149: {
     name: "WithdrawalQuarantined",
@@ -798,6 +803,16 @@ const TABLE: Record<number, ExecErrorInfo> = {
     name: "EventSettlesByQuorum",
     description:
       "ResolveEvent for an event no MarketOracle rule decides. Settle it through the admin quorum's SettleEvent or VoidEvent.",
+  },
+  160: {
+    name: "KeyNotRegistered",
+    description:
+      "The version 3 envelope names an address with no registered key. Send RegisterKey first; the key can sign from the next block.",
+  },
+  161: {
+    name: "ValidatorSetRefused",
+    description:
+      "A SetValidators the engine cannot apply: an empty or duplicated set, an address with no registered key, a chain with no recorded validator set, or a change still pending. The refusal names which.",
   },
   255: { name: "InternalError", description: "unexpected runtime failure" },
 };

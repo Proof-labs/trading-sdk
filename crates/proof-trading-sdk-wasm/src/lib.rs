@@ -17,6 +17,7 @@ use core_sdk::codec;
 use core_sdk::crypto;
 use core_sdk::governance;
 use core_sdk::reads::{self, Shape, ACCOUNT_INFO, EVENT_INFO, MARKET_CONFIG};
+use core_sdk::registered;
 use core_sdk::types::ExecError;
 use wasm_bindgen::prelude::*;
 
@@ -381,6 +382,109 @@ pub fn sign_and_encode(
     let sk = zeroize::Zeroizing::new(arr32(secret_key, "secret_key")?);
     let signing_key = ed25519_dalek::SigningKey::from_bytes(&sk);
     codec::sign_and_encode_payload(&cid, action_type, payload, seq, &signing_key).map_err(to_js)
+}
+
+fn scheme(byte: u8) -> Result<core_sdk::keys::Scheme, JsError> {
+    core_sdk::keys::Scheme::try_from(byte).map_err(|e| JsError::new(&e.to_string()))
+}
+
+fn registered_key(scheme_byte: u8, seed: &[u8]) -> Result<registered::RegisteredKey, JsError> {
+    let seed = zeroize::Zeroizing::new(arr32(seed, "seed")?);
+    Ok(registered::RegisteredKey::from_seed(
+        scheme(scheme_byte)?,
+        &seed,
+    ))
+}
+
+/// The public key a registered-key `seed` derives under `scheme`
+/// (0x01 Ed25519, 0x02 ML-DSA-65).
+#[wasm_bindgen]
+pub fn registered_public_key(scheme: u8, seed: &[u8]) -> Result<Vec<u8>, JsError> {
+    Ok(registered_key(scheme, seed)?
+        .public_key()
+        .as_bytes()
+        .to_vec())
+}
+
+/// The 20-byte address of a registered `public_key`:
+/// `scheme || keccak256(scheme || key)[..19]`.
+#[wasm_bindgen]
+pub fn registered_address(scheme_byte: u8, public_key: &[u8]) -> Result<Vec<u8>, JsError> {
+    let key = core_sdk::keys::PublicKey::new(scheme(scheme_byte)?, public_key.to_vec())
+        .map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(key.address().as_bytes().to_vec())
+}
+
+/// The bytes a registered key signs for a version 3 envelope.
+#[wasm_bindgen]
+pub fn registered_signing_message(
+    chain_id: &[u8],
+    action_type: u8,
+    seq: u64,
+    address: &[u8],
+    payload: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let cid = arr32(chain_id, "chain_id")?;
+    let address = owner_address(address)?;
+    Ok(crypto::registered_signing_message(
+        &cid,
+        action_type,
+        seq,
+        &address,
+        payload,
+    ))
+}
+
+fn owner_address(bytes: &[u8]) -> Result<core_sdk::types::OwnerAddress, JsError> {
+    let bytes: [u8; 20] = bytes
+        .try_into()
+        .map_err(|_| JsError::new("address must be exactly 20 bytes"))?;
+    Ok(core_sdk::types::OwnerAddress::new(bytes))
+}
+
+/// Assemble a version 3 envelope from a pre-computed signature by the key
+/// registered under `address`.
+#[wasm_bindgen]
+pub fn encode_registered_tx(
+    action_type: u8,
+    payload: &[u8],
+    seq: u64,
+    address: &[u8],
+    signature: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let address = owner_address(address)?;
+    let key_error = |e: core_sdk::keys::KeyError| JsError::new(&e.to_string());
+    let signature =
+        core_sdk::keys::KeySignature::new(address.scheme().map_err(key_error)?, signature.to_vec())
+            .map_err(key_error)?;
+    let signed = codec::RegisteredSignature::new(address, signature).map_err(key_error)?;
+    codec::encode_registered_tx_raw(action_type, payload, seq, &signed).map_err(to_js)
+}
+
+/// Check a version 3 envelope's layout, address scheme and signature length.
+#[wasm_bindgen]
+pub fn check_registered_envelope(bytes: &[u8]) -> Result<(), JsError> {
+    match codec::decode_tx_raw(bytes).map_err(to_js)?.signer {
+        codec::TxSigner::Registered(_) => Ok(()),
+        codec::TxSigner::InlineEd25519 { .. } => Err(JsError::new("expected a version 3 envelope")),
+    }
+}
+
+/// Sign a pre-encoded payload with the registered key `seed` derives under
+/// `scheme` and assemble the version 3 envelope. The key is not retained.
+#[wasm_bindgen]
+pub fn sign_and_encode_registered(
+    chain_id: &[u8],
+    action_type: u8,
+    payload: &[u8],
+    seq: u64,
+    scheme: u8,
+    seed: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let cid = arr32(chain_id, "chain_id")?;
+    let key = registered_key(scheme, seed)?;
+    registered::sign_and_encode_payload(&cid, action_type, payload, seq, &key)
+        .map_err(|e| JsError::new(&e.to_string()))
 }
 
 /// Recompute the engine's §2.4 domain-separated admin-proposal content hash

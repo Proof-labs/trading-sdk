@@ -80,6 +80,9 @@ export const ActionType = {
   ApproveAgent: 0x0c,
   /** Revoke a previously approved agent wallet. */
   RevokeAgent: 0x0d,
+  /** Register a public key under its address (0x39), so it can sign
+   *  version 3 envelopes. Signed in a version 3 envelope by that key. */
+  RegisterKey: 0x39,
   /** Resolve an event with a YES/NO outcome (0x27). */
   ResolveEvent: 0x27,
   /** Create a derived sub-account under the signing master (0x28). */
@@ -705,6 +708,32 @@ export interface RevokeAgent {
   agentPubkey: Uint8Array; // 32 bytes
 }
 
+/** Signature scheme of a registered key. The byte is the first byte of every
+ *  address the scheme's keys own. */
+export enum KeyScheme {
+  /** 32-byte public key, 64-byte signature. */
+  Ed25519 = 0x01,
+  /** ML-DSA-65 (FIPS 204): 1,952-byte public key, 3,309-byte signature. */
+  MlDsa65 = 0x02,
+}
+
+/** A public key and its scheme; the length matches the scheme. */
+export interface RegisteredPublicKey {
+  scheme: KeyScheme;
+  bytes: Uint8Array;
+}
+
+/**
+ * Registers `key` under its address,
+ * `scheme || keccak256(scheme || key)[..19]`, so it can sign version 3
+ * envelopes from the next block. Sign it with `signAndEncodeRegistered`
+ * using the key it registers; the engine refuses it in a version 2 envelope.
+ * Registering a key again changes nothing.
+ */
+export interface RegisterKey {
+  key: RegisteredPublicKey;
+}
+
 /** Branch of a binary event. */
 export enum Branch {
   Yes = 1,
@@ -1211,6 +1240,7 @@ export type TraderAction =
   | { type: "WithdrawRequest"; data: WithdrawRequest }
   | { type: "ApproveAgent"; data: ApproveAgent }
   | { type: "RevokeAgent"; data: RevokeAgent }
+  | { type: "RegisterKey"; data: RegisterKey }
   | { type: "SetUserMarketLeverage"; data: SetUserMarketLeverage }
   | { type: "SetPositionTriggers"; data: SetPositionTriggers }
   | { type: "CancelPositionTriggers"; data: CancelPositionTriggers }
@@ -1389,6 +1419,14 @@ export interface SetWithdrawalPolicy {
   feeMicroUsdc: bigint;
   /** Minimum net withdrawal in micro-USDC; never below `feeMicroUsdc`. */
   minWithdrawalMicroUsdc: bigint;
+}
+
+/** Replaces the whole validator set (inner tag 0x26) with the keys
+ *  registered under these addresses, each at equal power. Every address needs
+ *  a registered key; the set is non-empty, duplicate-free and at most 100. */
+export interface SetValidators {
+  /** Registered key addresses (20 bytes each). */
+  validators: Address[];
 }
 
 /** The caps on what operator votes may credit through `VoteDeposit`
@@ -1619,6 +1657,7 @@ export type AdminAction =
   | { kind: "SetBridgePayoutConfig"; value: SetBridgePayoutConfig }
   | { kind: "SetDepositReceiptLimit"; value: SetDepositReceiptLimit }
   | { kind: "SetWithdrawalPolicy"; value: SetWithdrawalPolicy }
+  | { kind: "SetValidators"; value: SetValidators }
   | { kind: "UpdateAuthoritySet"; value: UpdateAuthoritySet }
   | { kind: "ScheduleUpgrade"; value: ScheduleUpgrade }
   | { kind: "CancelUpgrade"; value: CancelUpgrade };

@@ -60,6 +60,23 @@ def sign_and_encode(
 ) -> bytes:
     ...
 
+def registered_public_key(scheme: int, seed: bytes) -> bytes:
+    """The public key a 32-byte registered-key seed derives under ``scheme``
+    (0x01 Ed25519, 0x02 ML-DSA-65)."""
+    ...
+
+def sign_and_encode_registered(
+    chain_id: bytes,
+    action_type: int,
+    action_payload: bytes,
+    seq: int,
+    scheme: int,
+    seed: bytes,
+) -> bytes:
+    """Sign with a registered key and encode the version 3 envelope
+    ``[3, action_type, seq, address, payload, signature]``."""
+    ...
+
 def sign_account_ws_auth(
     chain_id: bytes, timestamp_ms: int, secret_key: bytes, after_id: int = 0,
 ) -> bytes:
@@ -96,6 +113,8 @@ def decode_action(action_type: int, payload: bytes) -> dict[str, object]:
     ...
 
 def decode_tx(tx_bytes: bytes) -> dict[str, object]:
+    """Envelope fields: version 2 carries ``pubkey``, version 3 the
+    ``address`` of the registered key that signed it."""
     ...
 
 MAX_MARKETS_SNAPSHOT_BYTES: int

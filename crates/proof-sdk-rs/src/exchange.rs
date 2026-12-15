@@ -1204,11 +1204,14 @@ mod tests {
             .sign(&actions::cancel_all_orders(c.address(), None))
             .unwrap();
         let raw = codec::decode_tx_raw(&tx.bytes).unwrap();
+        let codec::TxSigner::InlineEd25519 { pubkey, signature } = &raw.signer else {
+            panic!("a version 2 envelope");
+        };
         let verify = |chain: &str| {
             crypto::verify_signature(
                 &crypto::chain_id_from_string(chain),
-                &raw.pubkey,
-                &raw.signature,
+                pubkey,
+                signature,
                 raw.action_type,
                 raw.seq,
                 &raw.payload,

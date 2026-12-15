@@ -122,6 +122,13 @@ fn take_profit() -> serde_json::Value {
     json!({ "trigger_price": 110_000u64, "max_slippage_bps": 50u32, "client_trigger_id": 12u64 })
 }
 
+/// The validator address of exchange-wire's frozen SetValidators vector.
+fn validator_address() -> Vec<u8> {
+    let mut address = vec![0xABu8; 20];
+    address[0] = 0x02;
+    address
+}
+
 fn codec_case(case: &str, action_type: u8, input: serde_json::Value) -> cv::CodecCase {
     let payload = cv::codec_payload(action_type, &input)
         .unwrap_or_else(|e| panic!("codec_payload failed for {case}: {e}"));
@@ -172,6 +179,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     const WITHDRAW_REQUEST: u8 = 0x08;
     const APPROVE_AGENT: u8 = 0x0c;
     const REVOKE_AGENT: u8 = 0x0d;
+    const REGISTER_KEY: u8 = 0x39;
     const RESOLVE_EVENT: u8 = 0x27;
     const CREATE_SUB_ACCOUNT: u8 = 0x28;
     const SUB_ACCOUNT_TRANSFER: u8 = 0x29;
@@ -616,6 +624,17 @@ fn main() -> Result<(), Box<dyn Error>> {
                     "min_withdrawal_micro_usdc": u64::MAX}}
             }),
         ),
+        // SetValidators (inner tag 0x26): the exchange-wire frozen vector's
+        // set, one ML-DSA-65 address (first byte 0x02).
+        codec_case(
+            "propose_admin_action/set_validators",
+            PROPOSE_ADMIN_ACTION,
+            json!({
+                "proposer": vec![0xA1u8; 20],
+                "registry_version": 1u64,
+                "action": {"SetValidators": {"validators": [validator_address()]}}
+            }),
+        ),
         // SetLiquidationConfig (inner tag 0x11): the configuration exchange-wire
         // freezes in its own vector. Every newtype is its bare integer; the
         // full-close threshold and the fund limits are nested positional pairs.
@@ -904,6 +923,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             "revoke_agent/basic",
             REVOKE_AGENT,
             json!({ "owner": owner, "agent_pubkey": vec![0xAAu8; 32] }),
+        ),
+        // RegisterKey (0x39): the key is the wire's [scheme byte, key bin]
+        // pair, here an Ed25519 key (scheme 0x01).
+        codec_case(
+            "register_key/ed25519",
+            REGISTER_KEY,
+            json!({ "key": [1u8, vec![0xAAu8; 32]] }),
         ),
         // Sub-accounts (0x28, 0x29):
         // the wire's own frozen envelopes use these fixtures.

@@ -9,6 +9,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **All three SDKs:** keys registered on chain and the version 3 envelope they
+  sign, `[3, action_type, seq, address(20), payload, signature]`, for Ed25519
+  (scheme 0x01) and ML-DSA-65 (scheme 0x02, FIPS 204). A key derives from a
+  32-byte seed and owns `scheme || keccak256(scheme || key)[..19]`.
+  `RegisterKey` (0x39) registers it, signed by that key; it signs other
+  actions from the next block. ML-DSA-65 signs deterministically in the Rust
+  core (`ml-dsa`), so WASM needs no random source. TypeScript:
+  `signAndEncodeRegistered`, `registeredSigningMessage` and
+  `encodeRegisteredTx` for an external signer, `generateRegisteredKey`,
+  `registeredPublicKey`, `registeredAddress` and
+  `ExchangeClient.submitRegisteredTx`. Python: `RegisterKey`,
+  `registered_public_key` and `sign_and_encode_registered`. Rust:
+  `registered::RegisteredKey` and `registered::sign_and_encode`.
+- **TypeScript:** the admin action `SetValidators` (inner tag 0x26), which
+  replaces the validator set with the keys registered under its addresses.
+- **All three SDKs:** error codes 160 `KeyNotRegistered` and 161
+  `ValidatorSetRefused`.
+
 - **All three SDKs:** the version 2 financial read, `GET /v2/financial/state`
   (proof-wire `query_v2::FinancialState`, decoded in the Rust core), with each
   account's stored `fee_override_seq`: the highest seq a quorum
@@ -46,6 +64,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in Rust, `orders_available` in Python).
 
 ### Changed
+
+- **TypeScript (breaking type):** `decodeTx` returns `DecodedTx`, a union on
+  `version`: version 2 carries `pubkey`, version 3 the signer's `address`.
+  Narrow on `version` before reading `pubkey`. Python `decode_tx` returns
+  `address` instead of `pubkey` for a version 3 envelope.
 
 - **Breaking wire, all three SDKs:** follows the major wire release that
   retires the direct `Deposit` and `Withdraw` and every authority list but

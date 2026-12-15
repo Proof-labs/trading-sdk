@@ -101,6 +101,8 @@ import {
 } from "./codec-adapter.js";
 import {
   signAndEncode,
+  signAndEncodeRegistered,
+  type RegisteredKey,
   encodePayloadBytes,
   encodeSignedTx,
   rejectFloats,
@@ -883,6 +885,24 @@ export class ExchangeClient {
       this.spawnDeliveryVerifier(r.hash, opts.action);
     }
     return r;
+  }
+
+  /**
+   * Sign `action` with a registered key, as a version 3 envelope under a
+   * fresh timestamp nonce, and submit it like `submitSignedTx`. The client's
+   * own signer is not used. Submit `RegisterKey` for the key first; the key
+   * signs other actions from the block after it registers.
+   */
+  async submitRegisteredTx(
+    action: Action,
+    key: RegisteredKey,
+  ): Promise<TxResult> {
+    const [chainId] = await Promise.all([this.resolveChainId(), initWasm()]);
+    const seq = this.nextTimestampNonce();
+    return this.submitSignedTx(
+      signAndEncodeRegistered(chainId, action, seq, key),
+      { action },
+    );
   }
 
   /**

@@ -183,6 +183,57 @@ fn sign_and_encode<'py>(
     Ok(PyBytes::new(py, &encoded))
 }
 
+fn registered_key(scheme: u8, seed: &[u8]) -> PyResult<core_sdk::registered::RegisteredKey> {
+    let scheme = core_sdk::keys::Scheme::try_from(scheme)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let seed: zeroize::Zeroizing<[u8; 32]> = zeroize::Zeroizing::new(
+        seed.try_into()
+            .map_err(|_| PyValueError::new_err("seed must be exactly 32 bytes"))?,
+    );
+    Ok(core_sdk::registered::RegisteredKey::from_seed(
+        scheme, &seed,
+    ))
+}
+
+/// The public key a registered-key seed derives under `scheme`
+/// (0x01 Ed25519, 0x02 ML-DSA-65).
+#[pyfunction]
+fn registered_public_key<'py>(
+    py: Python<'py>,
+    scheme: u8,
+    seed: &[u8],
+) -> PyResult<Bound<'py, PyBytes>> {
+    let key = registered_key(scheme, seed)?.public_key();
+    Ok(PyBytes::new(py, key.as_bytes()))
+}
+
+/// Sign a pre-encoded payload with a registered key and encode the version 3
+/// envelope `[3, action_type, seq, address, payload, signature]`.
+#[pyfunction]
+fn sign_and_encode_registered<'py>(
+    py: Python<'py>,
+    chain_id: &[u8],
+    action_type: u8,
+    action_payload: &[u8],
+    seq: u64,
+    scheme: u8,
+    seed: &[u8],
+) -> PyResult<Bound<'py, PyBytes>> {
+    let chain_id: [u8; 32] = chain_id
+        .try_into()
+        .map_err(|_| PyValueError::new_err("chain_id must be exactly 32 bytes"))?;
+    let key = registered_key(scheme, seed)?;
+    let encoded = core_sdk::registered::sign_and_encode_payload(
+        &chain_id,
+        action_type,
+        action_payload,
+        seq,
+        &key,
+    )
+    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok(PyBytes::new(py, &encoded))
+}
+
 /// Sign the gateway's owner-bound account-stream challenge.
 #[pyfunction]
 #[pyo3(signature = (chain_id, timestamp_ms, secret_key, after_id=0))]
@@ -282,8 +333,17 @@ fn decode_tx<'py>(py: Python<'py>, tx_bytes: &[u8]) -> PyResult<Bound<'py, PyDic
     dict.set_item("action_type", decoded.action_type)?;
     dict.set_item("seq", decoded.seq)?;
     dict.set_item("payload", PyBytes::new(py, &decoded.payload))?;
-    dict.set_item("pubkey", PyBytes::new(py, &decoded.pubkey))?;
-    dict.set_item("signature", PyBytes::new(py, &decoded.signature))?;
+    match &decoded.signer {
+        codec::TxSigner::InlineEd25519 { pubkey, signature } => {
+            dict.set_item("pubkey", PyBytes::new(py, pubkey))?;
+            dict.set_item("signature", PyBytes::new(py, signature))?;
+        }
+        // Version 3: the key is registered under the address, not carried.
+        codec::TxSigner::Registered(signed) => {
+            dict.set_item("address", PyBytes::new(py, signed.address().as_bytes()))?;
+            dict.set_item("signature", PyBytes::new(py, signed.signature().as_bytes()))?;
+        }
+    }
     Ok(dict)
 }
 
@@ -739,6 +799,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.py().get_type::<FinalizedLimitError>(),
     )?;
     m.add_function(wrap_pyfunction!(sign_and_encode, m)?)?;
+    m.add_function(wrap_pyfunction!(registered_public_key, m)?)?;
+    m.add_function(wrap_pyfunction!(sign_and_encode_registered, m)?)?;
     m.add_function(wrap_pyfunction!(sign_account_ws_auth, m)?)?;
     m.add_function(wrap_pyfunction!(encode_signed_tx, m)?)?;
     m.add_function(wrap_pyfunction!(encode_action, m)?)?;
