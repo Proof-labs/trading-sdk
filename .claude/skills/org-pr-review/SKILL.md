@@ -31,15 +31,15 @@ author can act on. Context is built once and shared by every pass.
    is merged, say so in the first line and review in follow-up mode: there are no
    merge blockers, only fixes for the base branch and items to ticket. If it is
    closed, stop.
-1. **Load the bar.** Fetch the spec from the org repository's `dev` branch:
-   `gh api 'repos/Proof-labs/.github/contents/REVIEWING.md?ref=dev' -H "Accept: application/vnd.github.raw"`.
+1. **Load the bar.** Fetch the spec from the org repository's default branch:
+   `gh api 'repos/Proof-labs/.github/contents/REVIEWING.md' -H "Accept: application/vnd.github.raw"`.
    For a PR in `Proof-labs/.github`, use `?ref=<base>` instead. If the fetch fails,
    stop and say so; never review without the bar. From the spec, take the version
    (the `**Version X.Y.**` line) and the fenced block under `### Prompt`: that text is
    the prompt every pass below runs under, verbatim. Run every pass with the line
    `Spec version: X.Y` placed before the prompt.
    Fetch this skill from the same ref
-   (`gh api 'repos/Proof-labs/.github/contents/templates/agent-config/.claude/skills/org-pr-review/SKILL.md?ref=dev' -H "Accept: application/vnd.github.raw"`,
+   (`gh api 'repos/Proof-labs/.github/contents/templates/agent-config/.claude/skills/org-pr-review/SKILL.md' -H "Accept: application/vnd.github.raw"`,
    with `?ref=<base>` for a PR in `Proof-labs/.github`) and compare it with this file.
    If they differ, stop with "local org-pr-review differs from <ref>; re-sync". The
    skill is part of the bar, so a review never runs from a stale or edited copy.

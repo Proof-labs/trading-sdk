@@ -27,7 +27,7 @@ purpose, for example to decode stored history); a file containing
 `vocabulary-lint: allow-file` is skipped whole.
 
 The source of truth is `protocol-allocations.json` in Proof-labs/exchange
-(section `vocabulary`). The CI job checks it out at `dev` and passes its
+(section `vocabulary`). The CI job checks out exchange's default branch and passes its
 path via VOCABULARY_MANIFEST. Without it the script falls back to the
 built-in lists and says so. VOCABULARY_BUILTIN_ONLY=1 uses the built-in
 lists without looking for a manifest: the mode for public repositories,

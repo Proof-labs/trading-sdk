@@ -193,7 +193,10 @@ p = os.path.realpath(sys.argv[1])
 while not os.path.isdir(p) and os.path.dirname(p) != p:
     p = os.path.dirname(p)
 print(p + os.sep)' "$target" 2>/dev/null || true)   # the separator keeps a trailing newline in the name
-    owner=$([ -n "$near" ] && git -C "$near" rev-parse --show-toplevel 2>/dev/null || true)
+    owner=""
+    if [ -n "$near" ]; then
+      owner=$(git -C "$near" rev-parse --show-toplevel 2>/dev/null || true)
+    fi
     if [ -n "$owner" ] && same_repo "$owner" "$project"; then
       gate="$owner"
     fi

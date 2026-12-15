@@ -16,6 +16,7 @@
 #                            | --spec-change "<#N | URL>"
 #                            | --draft]
 #
+# --base defaults to the repository's default branch.
 # A bare --issue reference becomes "Part of #N" (it never closes the issue
 # unless you say so). On a GH<issue>/ branch the issue defaults to that number.
 # --spec-change names the ProofOfBrain pull request that amends the spec, when
@@ -48,7 +49,7 @@ usage() {
 }
 
 # ── args ──
-base="dev"
+base=""
 title=""
 issue=""
 small_change=0
@@ -74,6 +75,13 @@ while [ "$#" -gt 0 ]; do
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 1 ;;
   esac
 done
+
+if [ -z "$base" ]; then
+  if ! base="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)" || [ -z "$base" ]; then
+    echo "Error: cannot read the repository's default branch; pass --base <branch>." >&2
+    exit 1
+  fi
+fi
 
 branch="$(git branch --show-current)"
 if [ -z "$branch" ]; then
