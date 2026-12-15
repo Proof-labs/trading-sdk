@@ -208,6 +208,21 @@ it("returns the signed fields even if their source changes during signing", asyn
   expect(result).toEqual(expected);
 });
 
+it("names a byte field that an untyped caller leaves out", async () => {
+  const { vault: _vault, ...withoutVault } = payout;
+  await expect(
+    signVoteWithdrawalPaid(
+      operatorSigner,
+      withoutVault as typeof payout,
+      binding,
+    ),
+  ).rejects.toThrow("missing field `vault`");
+  const { chainId: _chainId, ...withoutChain } = binding;
+  await expect(
+    signVotePauseBridge(operatorSigner, withoutChain as typeof binding),
+  ).rejects.toThrow("missing field `chainId`");
+});
+
 function readOnce<T>(value: T) {
   return vi
     .fn<() => T>(() => {

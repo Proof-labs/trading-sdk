@@ -68,15 +68,20 @@ function signedBinding(binding: BridgeBinding): SignedBridgeBinding {
       "signedAtMs is required: pass the latest committed block's time",
     );
   }
-  fields.deploymentId = snapshotBytes(fields.deploymentId);
-  fields.chainId = snapshotBytes(fields.chainId);
+  snapshotBytes(fields, ["deploymentId", "chainId"]);
   return fields;
 }
 
-// Keep the returned fields stable while an asynchronous signer runs. Let
-// the preimage encoder reject invalid runtime types rather than coercing them.
-function snapshotBytes(bytes: Uint8Array): Uint8Array {
-  return bytes instanceof Uint8Array ? new Uint8Array(bytes) : bytes;
+// Keep the returned fields stable while an asynchronous signer runs. Leave
+// absent or invalid values alone so the preimage encoder names the field.
+function snapshotBytes<K extends string>(
+  fields: Record<K, Uint8Array>,
+  names: readonly K[],
+): void {
+  for (const name of names) {
+    const bytes = fields[name];
+    if (bytes instanceof Uint8Array) fields[name] = new Uint8Array(bytes);
+  }
 }
 
 /** Identity of a legacy direct payout. Do not use it for a hot-vault withdrawal. */
@@ -153,7 +158,7 @@ function payoutFields(
   binding: BridgeBinding,
 ): PayoutIdentity & SignedBridgeBinding {
   const fields = { ...payout };
-  fields.vault = snapshotBytes(fields.vault);
+  snapshotBytes(fields, ["vault"]);
   return { ...fields, ...signedBinding(binding) };
 }
 
@@ -212,8 +217,7 @@ export async function signVoteDeposit(
   binding: BridgeBinding,
 ): Promise<VoteDeposit> {
   const observation = { ...deposit };
-  observation.owner = snapshotBytes(observation.owner);
-  observation.solanaTxSig = snapshotBytes(observation.solanaTxSig);
+  snapshotBytes(observation, ["owner", "solanaTxSig"]);
   const fields = { ...observation, ...signedBinding(binding) };
   if (
     fields.locator &&
