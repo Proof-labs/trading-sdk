@@ -1432,12 +1432,21 @@ export interface SetWithdrawalPolicy {
   minWithdrawalMicroUsdc: bigint;
 }
 
+/** One validator in a `SetValidators`: a registered key address and its
+ *  voting power. */
+export interface ValidatorPower {
+  /** Registered key address (20 bytes). */
+  address: Address;
+  /** Voting power, at least 1. */
+  power: bigint;
+}
+
 /** Replaces the whole validator set (inner tag 0x26) with the keys
- *  registered under these addresses, each at equal power. Every address needs
- *  a registered key; the set is non-empty, duplicate-free and at most 100. */
+ *  registered under these addresses, each at its own power. Every address
+ *  needs a registered key; the set is non-empty, duplicate-free and at most
+ *  100, and the powers add up to at most 2^60 - 1 (CometBFT's limit). */
 export interface SetValidators {
-  /** Registered key addresses (20 bytes each). */
-  validators: Address[];
+  validators: ValidatorPower[];
 }
 
 /** The caps on what operator votes may credit through `VoteDeposit`

@@ -152,6 +152,7 @@ export {
   type Validator,
   type RegisterKey,
   type SetValidators,
+  type ValidatorPower,
   type EventOracleSource,
   type PriceComparison,
   type ResolveEvent,

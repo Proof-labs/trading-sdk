@@ -220,7 +220,7 @@ define_error_kinds! {
     // Withdraw; never reassigned.
     159 => EventSettlesByQuorum ~ "ResolveEvent for an event no MarketOracle rule decides. Settle it through the admin quorum's SettleEvent or VoidEvent.",
     160 => KeyNotRegistered ~ "The version 3 envelope names an address with no registered key. Send RegisterKey first; the key can sign from the next block.",
-    161 => ValidatorSetRefused ~ "A SetValidators the engine cannot apply: an empty or duplicated set, more than 100 addresses, an address with no registered key, a chain with no recorded validator set, or a change still pending. The refusal names which.",
+    161 => ValidatorSetRefused ~ "A SetValidators the engine cannot apply: an empty or duplicated set, more than 100 addresses, a power of 0, powers adding up to more than CometBFT accepts, an address with no registered key, a chain with no recorded validator set, or a change still pending. The refusal names which.",
     255 => InternalError                ~ "Catch-all for unexpected runtime failures (panics caught by the FFI boundary, etc.). Treat as a server bug.",
 }
 
@@ -412,8 +412,8 @@ mod exec_error_meaning_tests {
             ExecError::ReduceOnlyNoPosition,
             ExecError::FeeBpsOutOfRange { bps: 0 },
             ExecError::FeeOverrideStaleSeq {
-                cmd_seq: 0,
-                stored_seq: 0,
+                cmd_seq: crate::types::FeeOverrideSeq(0),
+                stored_seq: crate::types::FeeOverrideSeq(0),
             },
             ExecError::TickSizeViolation {
                 market: 0,
