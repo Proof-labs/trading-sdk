@@ -149,6 +149,7 @@ export {
   type RevokeAgent,
   KeyScheme,
   type RegisteredPublicKey,
+  type Validator,
   type RegisterKey,
   type SetValidators,
   type EventOracleSource,

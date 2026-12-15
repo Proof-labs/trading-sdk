@@ -717,6 +717,17 @@ export enum KeyScheme {
   MlDsa65 = 0x02,
 }
 
+/** One validator of the set consensus runs (`GET /v2/validators`). */
+export interface Validator {
+  /** The address its key is registered under (20 bytes). */
+  address: Address;
+  scheme: KeyScheme;
+  /** The registered public key; its length matches `scheme`. */
+  key: Uint8Array;
+  /** Voting power. */
+  power: bigint;
+}
+
 /** A public key and its scheme; the length matches the scheme. */
 export interface RegisteredPublicKey {
   scheme: KeyScheme;
