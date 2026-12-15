@@ -15,7 +15,7 @@ import {
 } from "./codec.js";
 import { hexToBytes, signingMessage } from "./crypto.js";
 import { decodeAdminAction } from "./governance-query.js";
-import { ActionType, Outcome } from "./types.js";
+import { ActionType, KeyScheme, Outcome } from "./types.js";
 import { getWasm } from "./wasm-loader.js";
 
 /** The pending-deposits cursor cases of `conformance/deposit-cursor.json`,
@@ -591,6 +591,50 @@ describe("queryBridgePayoutConfig", () => {
   it("reads null while the quorum has not set one", async () => {
     serve(BRIDGE_PAYOUT_CONFIG_UNSET);
     expect(await client().queryBridgePayoutConfig()).toBeNull();
+  });
+});
+
+describe("queryValidators", () => {
+  it("decodes the recorded set", async () => {
+    const address = new Uint8Array(20).fill(0xab);
+    address[0] = 0x02;
+    serve(
+      wire([
+        {
+          address,
+          scheme: 2,
+          key: new Uint8Array(1952).fill(0x07),
+          power: 10,
+        },
+      ]),
+    );
+    expect(await client().queryValidators()).toEqual([
+      {
+        address,
+        scheme: KeyScheme.MlDsa65,
+        key: new Uint8Array(1952).fill(0x07),
+        power: 10n,
+      },
+    ]);
+  });
+
+  it("reads null on a chain with no recorded set", async () => {
+    serve(wire(null));
+    expect(await client().queryValidators()).toBeNull();
+  });
+
+  it("refuses an unknown key scheme", async () => {
+    serve(
+      wire([
+        {
+          address: new Uint8Array(20),
+          scheme: 9,
+          key: new Uint8Array(32),
+          power: 10,
+        },
+      ]),
+    );
+    await expect(client().queryValidators()).rejects.toThrow(/scheme/);
   });
 });
 

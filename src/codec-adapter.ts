@@ -28,6 +28,7 @@ import {
   type EmergencyAction,
   type AgreedDeposit,
   type BridgePayoutConfig,
+  type Validator,
   type ParkCause,
   type ParkedDepositPage,
   type QueuedDepositPage,
@@ -1400,6 +1401,23 @@ export function bridgePayoutConfigFromWasm(
     payoutMultisig: bytesOf(c.payout_multisig),
     opsWallet: bytesOf(c.ops_wallet),
   };
+}
+
+/** The `/v2/validators` set; `null` on a chain with no recorded set. */
+export function validatorsFromWasm(v: unknown): Validator[] | null {
+  if (v == null) return null;
+  return (v as WasmRecord[]).map((r) => {
+    const scheme = r.scheme as number;
+    if (!(scheme in KeyScheme)) {
+      throw new Error(`validators: unknown key scheme ${scheme}`);
+    }
+    return {
+      address: bytesOf(r.address),
+      scheme: scheme as KeyScheme,
+      key: bytesOf(r.key),
+      power: BigInt(r.power as number | bigint),
+    };
+  });
 }
 
 /** The `/v2/bridge/registry[/{epoch}]` roster. */

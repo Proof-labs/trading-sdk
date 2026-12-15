@@ -144,6 +144,9 @@ pub enum ReadKind {
     /// `{ state, fee_override_seq_reported }`: `false` when the node predates
     /// `fee_override_seq`, so each account's `null` does not mean "never set".
     FinancialStateV2 = 16,
+    /// The validator set consensus runs, or nil on a chain with no recorded
+    /// set (`GET /v2/validators`).
+    Validators = 17,
 }
 
 /// A version 2 financial read and whether its node reported `fee_override_seq`.
@@ -211,6 +214,7 @@ pub fn decode_read(kind: ReadKind, bytes: &[u8]) -> Result<JsValue, JsError> {
                 fee_override_seq_reported,
             })
         }
+        ReadKind::Validators => decode_as::<Option<Vec<core_sdk::query_v2::Validator>>>(bytes),
         ReadKind::AdminAction => decode_as::<governance::AdminAction>(bytes),
         // Preserve positional bridge reads in WASM. Python requires named maps.
         ReadKind::BridgeStatus => decode_as::<core_sdk::query_v2::BridgeStatus>(bytes),

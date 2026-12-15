@@ -24,6 +24,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `registered::RegisteredKey` and `registered::sign_and_encode`.
 - **TypeScript:** the admin action `SetValidators` (inner tag 0x26), which
   replaces the validator set with the keys registered under its addresses.
+- **TypeScript:** `ExchangeClient.queryValidators()` reads `GET /v2/validators`,
+  the validator set the engine recorded (`Validator`: address, scheme, key,
+  power), or `null` on a chain with no recorded set.
 - **All three SDKs:** error codes 160 `KeyNotRegistered` and 161
   `ValidatorSetRefused`.
 

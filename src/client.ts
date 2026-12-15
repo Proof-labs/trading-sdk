@@ -91,6 +91,7 @@ import {
   marketConfigFromWasm,
   bridgeStatusFromWasm,
   bridgePayoutConfigFromWasm,
+  validatorsFromWasm,
   agreedDepositsFromWasm,
   parkedDepositsFromWasm,
   bridgeRegistryFromWasm,
@@ -181,6 +182,7 @@ import type {
   LiquidationConfigInfo,
   BridgeStatus,
   BridgePayoutConfig,
+  Validator,
   OperatorRegistry,
   ParkedDepositPage,
   QueuedDepositPage,
@@ -2294,6 +2296,19 @@ export class ExchangeClient {
   async queryBridgePayoutConfig(): Promise<BridgePayoutConfig | null> {
     return bridgePayoutConfigFromWasm(
       await this.readBridge("/v2/bridge/payout-config", "BridgePayoutConfig"),
+    );
+  }
+
+  /** The validator set consensus runs, as the engine recorded it, or `null`
+   *  on a chain with no recorded set. */
+  async queryValidators(): Promise<Validator[] | null> {
+    const route = "/v2/validators";
+    const json = await this.apiWireJson(`${this.readBaseUrl}${route}`);
+    return validatorsFromWasm(
+      await this.decodeReadReady(
+        "Validators",
+        fromBase64(requireEncodedData(json, route)),
+      ),
     );
   }
 
