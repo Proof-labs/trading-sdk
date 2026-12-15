@@ -13,4 +13,4 @@ resolver = "2"
 # exchange stack ending at exchange#1828. Replace this with the Proof-labs/wire
 # mirror commit once that stack merges.
 [patch."https://github.com/Proof-labs/wire.git"]
-proof-wire = { git = "https://github.com/Proof-labs/exchange.git", rev = "9668d9bb4429d6198ec1d8a0e1f98ff289f85d06" }
+proof-wire = { git = "https://github.com/Proof-labs/exchange.git", rev = "da2ae2f5f28f4c918abf14171704ee088cb2c88f" }

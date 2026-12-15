@@ -43,6 +43,9 @@ httpdate = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
+# The engine's version 3 verifier (aws-lc-rs) checks the SDK's signatures in
+# tests only; the WASM build never takes the C dependency.
+proof-wire = { version = "17", git = "https://github.com/Proof-labs/wire.git", rev = "1e0ce326d3ce0847b9909e75e7c1cf5aa4c4f32a", features = ["bridge", "ml-dsa"] }
 hex = "0.4"
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time"] }

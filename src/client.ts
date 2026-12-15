@@ -651,6 +651,12 @@ export class ExchangeClient {
     const key = this.privateKey?.slice();
     const revision = this.signerRevision;
     if (!signer && !key) throw new Error("No signer set");
+    if (action.type === "RegisterKey") {
+      // The engine refuses it in a version 2 envelope.
+      throw new Error(
+        "RegisterKey must be signed by the key it registers: use submitRegisteredTx or signAndEncodeRegistered",
+      );
+    }
     const floor = opts.minimumNonceExclusive;
     if (
       floor !== undefined &&

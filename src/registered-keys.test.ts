@@ -8,8 +8,10 @@ import {
   encodePayloadBytes,
   encodeRegisteredTx,
   registeredSigningMessage,
+  signAndEncode,
   signAndEncodeRegistered,
 } from "./codec.js";
+import { ExchangeClient } from "./client.js";
 import { bytesToHex, hexToBytes, UNBOUND_CHAIN_ID } from "./crypto.js";
 import { ACTION_TAG_BY_KIND } from "./governance-query.js";
 import {
@@ -141,6 +143,29 @@ describe("version 3 envelopes", () => {
     expect(msg.slice(0, 16)).toEqual(prefix);
     expect(msg.slice(48, 50)).toEqual(Uint8Array.of(3, 0x0d));
     expect(msg.slice(58, 78)).toEqual(address);
+  });
+});
+
+describe("RegisterKey in a version 2 envelope", () => {
+  const key = { scheme: KeyScheme.Ed25519, seed: new Uint8Array(32).fill(6) };
+  const action: Action = {
+    type: "RegisterKey",
+    data: { key: registeredPublicKey(key) },
+  };
+
+  it("is refused by signAndEncode", () => {
+    expect(() =>
+      signAndEncode(UNBOUND_CHAIN_ID, action, 1n, new Uint8Array(32).fill(6)),
+    ).toThrow(/version 3/);
+  });
+
+  it("is refused by the client's signer", async () => {
+    const client = new ExchangeClient({
+      gatewayUrl: "http://g",
+      chainId: "c",
+    });
+    client.setPrivateKey(new Uint8Array(32).fill(6));
+    await expect(client.signTx(action)).rejects.toThrow(/submitRegisteredTx/);
   });
 });
 
