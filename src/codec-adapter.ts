@@ -923,13 +923,26 @@ function fromWasmValue(camelKey: string, value: unknown): unknown {
     (camelKey === "newMembers" ||
       camelKey === "add" ||
       camelKey === "remove" ||
-      camelKey === "operatorKeys" ||
-      camelKey === "validators") &&
+      camelKey === "operatorKeys") &&
     Array.isArray(value)
   ) {
     return value.map((m) =>
       m instanceof Uint8Array ? m : Uint8Array.from(m as number[]),
     );
+  }
+  // SetValidators `validators`: [address, power] pairs, the address a
+  // 20-byte array.
+  if (camelKey === "validators" && Array.isArray(value)) {
+    return value.map((v) => {
+      const { address, power } = fromWasmObject(
+        v as Record<string, unknown>,
+      ) as { address: Uint8Array | number[]; power: bigint | number };
+      return {
+        address:
+          address instanceof Uint8Array ? address : Uint8Array.from(address),
+        power: BigInt(power),
+      };
+    });
   }
   // Operator receipt proof `signatures` is a list of 64-byte ed25519 signatures
   // (Vec<Vec<u8>>); each element is a byte array, so convert like `newMembers`.

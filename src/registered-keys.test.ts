@@ -178,16 +178,20 @@ describe("SetValidators", () => {
       data: {
         proposer: new Uint8Array(20).fill(0xa1),
         registryVersion: 1n,
-        action: { kind: "SetValidators", value: { validators: [address] } },
+        action: {
+          kind: "SetValidators",
+          value: { validators: [{ address, power: 100n }] },
+        },
       },
     });
     // exchange-wire `set_validators_wire_vector_frozen`: {"SetValidators":
-    // [[address]]}, the address a 20-element array.
+    // [[[address, 100]]]}, the address a 20-element array.
     const inner =
       "81ad" +
       bytesToHex(new TextEncoder().encode("SetValidators")) +
-      "9191dc001402" +
-      "ccab".repeat(19);
+      "919192dc001402" +
+      "ccab".repeat(19) +
+      "64";
     expect(bytesToHex(payload)).toBe(
       "93dc0014" + "cca1".repeat(20) + "01" + inner,
     );
@@ -201,7 +205,10 @@ describe("SetValidators", () => {
           data: {
             proposer: new Uint8Array(20).fill(0xa1),
             registryVersion: 1n,
-            action: { kind: "SetValidators", value: { validators: [address] } },
+            action: {
+              kind: "SetValidators",
+              value: { validators: [{ address, power: 100n }] },
+            },
           },
         },
         1n,
@@ -213,7 +220,10 @@ describe("SetValidators", () => {
       data: {
         proposer: new Uint8Array(20).fill(0xa1),
         registryVersion: 1n,
-        action: { kind: "SetValidators", value: { validators: [address] } },
+        action: {
+          kind: "SetValidators",
+          value: { validators: [{ address, power: 100n }] },
+        },
       },
     });
   });

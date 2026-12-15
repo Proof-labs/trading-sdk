@@ -214,7 +214,7 @@ mod set_account_fee_override_tests {
         RegistryVersion, SignerAddress,
     };
     use crate::signer::{sign_action, LocalSigner};
-    use crate::types::Action;
+    use crate::types::{Action, FeeOverrideSeq, OwnerAddress};
     use crate::{codec, crypto};
 
     /// proof-wire's frozen `vectors/propose_set_account_fee_override.hex`,
@@ -227,10 +227,10 @@ mod set_account_fee_override_tests {
 
     fn change() -> AccountFeeOverrideChange {
         AccountFeeOverrideChange {
-            account: [0xDD; 20],
+            account: OwnerAddress::new([0xDD; 20]),
             taker_fee_bps: 3,
             maker_fee_bps: 0,
-            seq: 1,
+            seq: FeeOverrideSeq(1),
         }
     }
 

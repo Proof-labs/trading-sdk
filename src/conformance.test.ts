@@ -925,10 +925,17 @@ function toAdminAction(input: unknown): import("./types.js").AdminAction {
     };
   }
   if (v.SetValidators) {
-    const p = v.SetValidators as { validators: number[][] };
+    const p = v.SetValidators as {
+      validators: { address: number[]; power: number }[];
+    };
     return {
       kind: "SetValidators",
-      value: { validators: p.validators.map((a) => bytes(a)) },
+      value: {
+        validators: p.validators.map((x) => ({
+          address: bytes(x.address),
+          power: BigInt(x.power),
+        })),
+      },
     };
   }
   if (v.SetWithdrawalPolicy) {

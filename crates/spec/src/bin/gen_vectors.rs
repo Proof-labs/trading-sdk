@@ -632,7 +632,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             json!({
                 "proposer": vec![0xA1u8; 20],
                 "registry_version": 1u64,
-                "action": {"SetValidators": {"validators": [validator_address()]}}
+                "action": {"SetValidators": {"validators": [
+                    {"address": validator_address(), "power": 100u64}
+                ]}}
             }),
         ),
         // SetLiquidationConfig (inner tag 0x11): the configuration exchange-wire
