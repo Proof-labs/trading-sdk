@@ -510,22 +510,73 @@ function longestMatch(
 }
 
 /** Any comparison phrase after the first condition, or any number after
- *  `or`/`and` other than a bare day or year. */
+ *  `or`/`and` other than a bare day or year inside a date phrase. */
 function secondNumber(text: string): EventLabelRefusal | null {
   const joiner = JOINERS.exec(text);
   const comparison = ANY_COMPARISON.exec(text);
   if (comparison) return { kind: "Or", word: joiner?.[1] ?? comparison[0] };
   if (!joiner) return null;
   const word = joiner[1];
-  const after = text.slice(joiner.index + joiner[0].length);
-  for (const m of after.matchAll(UNIT_NUMBERS)) {
+  const start = joiner.index + joiner[0].length;
+  for (const m of text.slice(start).matchAll(UNIT_NUMBERS)) {
     const bare = !m[2] && !m[4] && !m[5] && /^\d+$/.test(m[3]);
     const n = bare ? Number(m[3]) : NaN;
     const day = n >= 1 && n <= 31;
     const year = /^\d{4}$/.test(m[3]) && n >= 1900 && n <= 2199;
-    if (!(bare && (day || year))) return { kind: "Or", word };
+    const at = start + m.index;
+    const after = text.slice(at + m[0].length);
+    if (bare && isClockHour(n, after)) continue;
+    const dated =
+      bare &&
+      (day || year) &&
+      inDatePhrase(text.slice(0, at), after, year ? "year" : "day");
+    if (!dated) return { kind: "Or", word };
   }
   return null;
+}
+
+/** The hour of a clock time: `12:00`, `1 pm`. */
+function isClockHour(hour: number, after: string): boolean {
+  const minutes = /^:(\d{2})(?!\d)/.exec(after);
+  if (minutes) return hour <= 23 && Number(minutes[1]) <= 59;
+  return hour >= 1 && hour <= 12 && /^\s?[ap]\.?m\b/.test(after);
+}
+
+/** A number is in a date phrase when the words before it, read backwards
+ *  over date words and joiners, reach a date preposition or `between`, and a
+ *  day has a month on either side: `on Dec. 30 or 31`,
+ *  `on 30 or 31 of December`, `between December 30 and 31`,
+ *  `by 2026 or 2027`. A year straight after `at` is a number (`at 2000`). */
+function inDatePhrase(
+  before: string,
+  after: string,
+  kind: "day" | "year",
+): boolean {
+  let anchored = kind === "year";
+  for (const w of phraseWords(after)) {
+    if (!isDateWord(w) || DATE_PREPOSITION.test(w)) break;
+    if (MONTH_TOKEN.test(w)) anchored = true;
+  }
+  const back = phraseWords(before).reverse();
+  if (kind === "year" && back[0] === "at") return false;
+  for (const w of back) {
+    if (w === "between") return anchored;
+    if (!isDateWord(w)) return false;
+    if (MONTH_TOKEN.test(w)) anchored = true;
+    if (anchored && DATE_PREPOSITION.test(w)) return true;
+  }
+  return false;
+}
+
+function phraseWords(text: string): string[] {
+  return text
+    .split(/\s+/)
+    .map((w) => w.replace(/[,;:?!.)]+$/, ""))
+    .filter(Boolean);
+}
+
+function isDateWord(w: string): boolean {
+  return w === "or" || w === "and" || DATE_TOKEN.test(w);
 }
 
 /** `n / 10^s`. */
@@ -744,6 +795,8 @@ const DATE_TOKEN = new RegExp(
 const DATE_PREPOSITION = /^(?:on|by|before|after|at|in|until)$/;
 
 const DATE_ANCHOR = new RegExp(`^(?:${MONTH_WORD}|\\d{4}|q[1-4])$`);
+
+const MONTH_TOKEN = new RegExp(`^${MONTH_WORD}$`);
 
 function fallbackLabel(
   eventId: number,

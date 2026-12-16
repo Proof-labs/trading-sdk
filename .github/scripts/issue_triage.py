@@ -41,7 +41,7 @@ import sys
 LABEL = "needs-triage"
 MARKER = "<!-- issue-triage -->"
 RULES = (
-    "https://github.com/Proof-labs/ProofOfBrain/blob/dev/workflows/"
+    "https://github.com/Proof-labs/ProofOfBrain/blob/HEAD/workflows/"
     "issue-severity-and-priority.md"
 )
 BUG_FIELDS = ("Severity", "Likelihood", "Priority", "Environment")

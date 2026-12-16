@@ -28,7 +28,7 @@ When you open a pull request, fill the **Issue** section of the PR body:
 2. A PR stacked on another PR reuses that PR's issue.
 3. Tick **No issue, small change** only for routine work such as a CI fix or an ops task. It is counted as its own share, so don't use it for feature work.
 
-Promotions (`dev` → `main`), back-merges, dependency bumps and reverts need nothing. From the terminal you can use the helper `bash .github/open-pr.sh`, which asks for the issue and then runs `gh pr create`. The `issue link` check is **advisory only and never blocks a merge**. Use `dev` as the integration branch; `develop` and `master` are blocked org-wide via ruleset.
+Back-merges, dependency bumps and reverts need nothing. From the terminal you can use the helper `bash .github/open-pr.sh`, which asks for the issue and then runs `gh pr create`. The `issue link` check is **advisory only and never blocks a merge**. Work lands on the repository's default branch; `develop` and `master` are blocked org-wide via ruleset.
 
 ## Linked GitHub issues and labels
 
@@ -111,8 +111,8 @@ logical changes with a local interactive rebase instead of a blanket squash. Ful
 ## Binary artifacts and large files (never commit)
 
 Never stage or commit any file **at or over 1 MiB** into a Proof repo: video, audio,
-images, archives, design exports, model weights, datasets. Blobs that reach `dev` or
-`main` are permanent: the org ruleset forbids force-pushing protected branches, so the
+images, archives, design exports, model weights, datasets. Blobs that reach the default
+branch are permanent: the org ruleset forbids force-pushing protected branches, so the
 payload bloats every future clone forever.
 
 - **Small assets referenced from docs (under 1 MiB) are fine**. The vault convention
@@ -155,9 +155,9 @@ One name per function and entity, in every repository, screen, document and vaul
 
 ## Architecture: read the map before crossing a repository
 
-This repository is one of about twenty. The cross-repository map is `Proof-labs/ProofOfBrain` → `engine/repository-architecture-map.md` (branch `dev`): what each repository owns, the data flow, every shared contract and where it is edited, current version pins, and the cross-repository rules.
+This repository is one of about twenty. The cross-repository map is `Proof-labs/ProofOfBrain` → `engine/repository-architecture-map.md` (on its default branch): what each repository owns, the data flow, every shared contract and where it is edited, current version pins, and the cross-repository rules.
 
-- **Read it before any change that touches another repository's contract**: `proof-wire`, `protocol-allocations.json`, read-model encoding, event names, the gateway API, the SDK, deploy pins. Read it with `gh api "repos/Proof-labs/ProofOfBrain/contents/engine/repository-architecture-map.md?ref=dev" -H "Accept: application/vnd.github.raw"`, or from a local ProofOfBrain checkout after `git fetch`.
+- **Read it before any change that touches another repository's contract**: `proof-wire`, `protocol-allocations.json`, read-model encoding, event names, the gateway API, the SDK, deploy pins. Read it with `gh api "repos/Proof-labs/ProofOfBrain/contents/engine/repository-architecture-map.md" -H "Accept: application/vnd.github.raw"`, or from a local ProofOfBrain checkout after `git fetch`.
 - **Edit a contract only in its owning repository** (the map's *Shared Contracts* table). Never copy a contract, a value list or a validation rule into a consumer.
 - **The code wins over the map.** Version pins drift; check the pin in the code before relying on it. If the map is wrong, say so in the pull request and fix the map in ProofOfBrain.
 
