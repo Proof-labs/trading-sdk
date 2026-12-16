@@ -77,6 +77,12 @@ export interface WasmCore {
     seq: bigint,
     payload: Uint8Array,
   ): Uint8Array;
+  /** Strictly verify a detached signature on the exact bridge message bytes. */
+  verify_raw_signature(
+    publicKey: Uint8Array,
+    signature: Uint8Array,
+    message: Uint8Array,
+  ): boolean;
   /** The canonical bytes a bridge operator signs for one message,
    *  `fields` tagged by `kind` (see `BridgeMessageFields`). */
   bridge_message_preimage(fields: unknown): Uint8Array;

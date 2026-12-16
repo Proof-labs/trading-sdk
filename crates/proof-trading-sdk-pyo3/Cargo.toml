@@ -19,7 +19,8 @@ pkcs11 = ["dep:cryptoki"]
 proof-trading-sdk = { path = "../proof-trading-sdk", version = "5" }
 # `abi3-py311` (not bare `abi3`): the ABI floor must match python/pyproject.toml's
 # `requires-python = ">=3.11"` rather than follow the building interpreter.
-pyo3 = { version = "0.29", features = ["extension-module", "abi3-py311"] }
+# Maturin enables `extension-module` for wheels. Cargo tests link libpython.
+pyo3 = { version = "0.29", features = ["abi3-py311"] }
 pythonize = "0.29"
 serde = { version = "1", features = ["derive"] }
 ed25519-dalek = { version = "2", features = ["rand_core", "zeroize"] }

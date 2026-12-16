@@ -352,6 +352,12 @@ pub fn signing_message(
     Ok(crypto::signing_message(&cid, action_type, seq, payload))
 }
 
+/// Strictly verify a detached Ed25519 signature on the exact bridge message bytes.
+#[wasm_bindgen]
+pub fn verify_raw_signature(public_key: &[u8], signature: &[u8], message: &[u8]) -> bool {
+    core_sdk::signer::verify_raw_signature(public_key, signature, message)
+}
+
 /// Assemble a signed wire envelope from a pre-computed pubkey + signature.
 #[wasm_bindgen]
 pub fn encode_signed_tx(
