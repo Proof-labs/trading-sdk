@@ -453,6 +453,29 @@ describe("queryHistoryAccountEventsPage", () => {
     });
   });
 
+  it("keeps mixed numeric and string event IDs exact and ordered", async () => {
+    const { client } = recording([
+      {
+        account_events: [
+          eventRow({ event_id: Number.MAX_SAFE_INTEGER }),
+          eventRow({ event_id: "9007199254740992" }),
+          eventRow({ event_id: "9007199254740993" }),
+          eventRow({ event_id: "9223372036854775807" }),
+        ],
+        next_cursor: "",
+      },
+    ]);
+    const page = await client.queryHistoryAccountEventsPage(undefined, {
+      order: "asc",
+    });
+    expect(page.events.map(({ eventId }) => eventId)).toEqual([
+      9_007_199_254_740_991n,
+      9_007_199_254_740_992n,
+      9_007_199_254_740_993n,
+      9_223_372_036_854_775_807n,
+    ]);
+  });
+
   it.each([
     [
       "a limit above 5000",
@@ -577,6 +600,12 @@ describe("queryHistoryAccountEventsPage", () => {
   });
 
   it.each([
+    [
+      "a numeric event id outside the safe number range",
+      { event_id: Number.MAX_SAFE_INTEGER + 1 },
+      "malformed",
+      "account events.event id",
+    ],
     [
       "a string event id within the safe number range",
       { event_id: "10" },

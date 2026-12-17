@@ -172,6 +172,66 @@ describe("projectWithdrawalHistoryEffects", () => {
     ]);
   });
 
+  it.each(["debit", "refund"] as const)(
+    "keeps an exact %s without any companion rows",
+    (leg) => {
+      const event = accounted(leg, 10n, 1n);
+      expect(projectWithdrawalHistoryEffects(owner, [event])).toMatchObject([
+        {
+          event,
+          leg,
+          signedDelta:
+            leg === "debit"
+              ? -18_014_398_509_481_992n
+              : 18_014_398_509_481_992n,
+        },
+      ]);
+    },
+  );
+
+  it("rejects overlapping saved rows instead of counting a direct withdrawal twice", () => {
+    const direct = row("withdrawn", 10n, 1n, { amount: "7" });
+    const other = row("withdrawn", 10n, 2n, { amount: "7" });
+    expect(
+      projectWithdrawalHistoryEffects(owner, [direct, other]).map(
+        ({ signedDelta }) => signedDelta,
+      ),
+    ).toEqual([-7n, -7n]);
+    expect(() =>
+      projectWithdrawalHistoryEffects(owner, [direct, { ...direct }]),
+    ).toThrow("Duplicate withdrawal history event ID");
+  });
+
+  it("rejects multiple legacy rows for one leg even if an accounting row matches both", () => {
+    const debit = accounted("debit", 10n, 3n);
+    const request = row("withdraw_requested", 10n, 1n, {
+      withdrawal_id: id,
+      amount: net,
+    });
+    expect(() =>
+      projectWithdrawalHistoryEffects(owner, [
+        request,
+        { ...request, eventId: 2n },
+        debit,
+      ]),
+    ).toThrow("Duplicate legacy withdrawal leg");
+  });
+
+  it.each([{ amount_micro_usdc: "1" }, { fee_micro_usdc: "1" }])(
+    "rejects inconsistent exact debit and refund attributes (%j)",
+    (attributes) => {
+      const debit = accounted("debit", 10n, 1n);
+      const refund = accounted("refund", 11n, 2n);
+      refund.payload = { ...refund.payload, ...attributes };
+      expect(() =>
+        projectWithdrawalHistoryEffects(owner, [refund, debit]),
+      ).toThrow("Withdrawal history debit and refund mismatch");
+      expect(() =>
+        projectWithdrawalHistoryEffects(owner, [debit, refund]),
+      ).toThrow("Withdrawal history debit and refund mismatch");
+    },
+  );
+
   it("rejects duplicate accounting legs and conflicting companion amounts", () => {
     const debit = accounted("debit", 10n, 2n);
     expect(() =>

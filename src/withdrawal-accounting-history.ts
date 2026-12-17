@@ -24,8 +24,11 @@ function amount(value: unknown, field: string): bigint {
   throw new Error(`Invalid withdrawal history ${field}`);
 }
 
-function legKey(effect: WithdrawalHistoryEffect): string {
-  return `${effect.withdrawalId}:${effect.leg}`;
+function legKey(
+  withdrawalId: bigint | null,
+  leg: WithdrawalHistoryEffect["leg"],
+): string {
+  return `${withdrawalId}:${leg}`;
 }
 
 /**
@@ -35,6 +38,7 @@ function legKey(effect: WithdrawalHistoryEffect): string {
  *
  * Accounting rows replace matching legacy rows from the same block. Unmatched
  * legacy requests and failures retain their principal, with no exact delta.
+ * Duplicate withdrawal rows or conflicting accounting amounts throw.
  * Confirmations and unrelated events do not produce a withdrawal effect.
  * Results keep the input order of the retained rows. This does not fetch
  * history or establish that the supplied rows cover the window.
@@ -45,6 +49,8 @@ export function projectWithdrawalHistoryEffects(
 ): WithdrawalHistoryEffect[] {
   const owner = historyOwner(addressHex);
   const accounted = new Map<string, WithdrawalHistoryEffect>();
+  const legacyLegs = new Set<string>();
+  const eventIds = new Set<bigint>();
   const effects: WithdrawalHistoryEffect[] = [];
 
   for (const event of events) {
@@ -58,6 +64,10 @@ export function projectWithdrawalHistoryEffects(
       eventType !== "withdrawn"
     )
       continue;
+
+    if (eventIds.has(event.eventId))
+      throw new Error("Duplicate withdrawal history event ID");
+    eventIds.add(event.eventId);
 
     if (
       (payload.owner !== undefined || eventType === "withdrawal_accounted") &&
@@ -85,17 +95,29 @@ export function projectWithdrawalHistoryEffects(
         fee,
         signedDelta: leg === "debit" ? -gross : gross,
       };
-      const key = legKey(effect);
+      const key = legKey(withdrawalId, leg);
       if (accounted.has(key))
         throw new Error("Duplicate withdrawal accounting leg");
+      const other = accounted.get(
+        legKey(withdrawalId, leg === "debit" ? "refund" : "debit"),
+      );
+      if (other && (other.amount !== net || other.fee !== fee))
+        throw new Error("Withdrawal history debit and refund mismatch");
       accounted.set(key, effect);
       effects.push(effect);
     } else {
       const net = amount(payload.amount, "amount");
+      const leg = eventType === "withdrawal_failed" ? "refund" : "debit";
+      if (withdrawalId !== null) {
+        const key = legKey(withdrawalId, leg);
+        if (legacyLegs.has(key))
+          throw new Error("Duplicate legacy withdrawal leg");
+        legacyLegs.add(key);
+      }
       effects.push({
         event,
         withdrawalId,
-        leg: eventType === "withdrawal_failed" ? "refund" : "debit",
+        leg,
         amount: net,
         fee: null,
         signedDelta: eventType === "withdrawn" ? -net : null,
@@ -105,7 +127,7 @@ export function projectWithdrawalHistoryEffects(
 
   return effects.filter((effect) => {
     if (effect.signedDelta !== null) return true;
-    const exact = accounted.get(legKey(effect));
+    const exact = accounted.get(legKey(effect.withdrawalId, effect.leg));
     if (exact?.event.blockHeight !== effect.event.blockHeight) return true;
     if (exact.amount !== effect.amount)
       throw new Error("Withdrawal history companion amount mismatch");
