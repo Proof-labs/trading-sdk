@@ -122,6 +122,17 @@ function count(value: unknown, read: string, field: string): bigint {
     invalid(read, field);
   return BigInt(value as number);
 }
+
+function accountEventId(value: unknown): bigint {
+  // The indexer switches to a decimal string above Number.MAX_SAFE_INTEGER.
+  if (typeof value !== "string") return count(value, EVENTS, "event id");
+  if (/^[1-9][0-9]{0,18}$/.test(value)) {
+    const id = BigInt(value);
+    if (id > BigInt(Number.MAX_SAFE_INTEGER) && id <= I64_MAX) return id;
+  }
+  return invalid(EVENTS, "event id");
+}
+
 function cursor(
   value: unknown,
   read: string,
@@ -367,7 +378,7 @@ export function decodeAccountEventsPage(
       invalid(EVENTS, "event type");
     if (options.eventType !== undefined && row.event_type !== options.eventType)
       invalid(EVENTS, "event type mismatch", "binding");
-    const eventId = count(row.event_id, EVENTS, "event id");
+    const eventId = accountEventId(row.event_id);
     const time = blockTime(row.block_time, EVENTS, options);
     if (previous) {
       const ascending =

@@ -1,0 +1,114 @@
+import type { AccountEvent } from "./account-history.js";
+import { historyOwner } from "./history.js";
+
+const U64_MAX = (1n << 64n) - 1n;
+
+export interface WithdrawalHistoryEffect {
+  event: AccountEvent;
+  /** The retired direct withdrawal has no withdrawal ID. */
+  withdrawalId: bigint | null;
+  leg: "debit" | "refund";
+  /** Net amount in micro-USDC. */
+  amount: bigint;
+  /** Frozen fee in micro-USDC, or null if the event did not record it. */
+  fee: bigint | null;
+  /** Exact micro-USDC balance change, or null for a principal-only event. */
+  signedDelta: bigint | null;
+}
+
+function amount(value: unknown, field: string): bigint {
+  if (typeof value === "string" && /^[0-9]{1,20}$/.test(value)) {
+    const parsed = BigInt(value);
+    if (parsed <= U64_MAX) return parsed;
+  }
+  throw new Error(`Invalid withdrawal history ${field}`);
+}
+
+function legKey(effect: WithdrawalHistoryEffect): string {
+  return `${effect.withdrawalId}:${effect.leg}`;
+}
+
+/**
+ * Project an owner's saved account history into withdrawal cash effects.
+ * Pass the combined rows of the history window, not each page separately:
+ * a request or failure and its accounting row can straddle a page boundary.
+ *
+ * Accounting rows replace matching legacy rows from the same block. Unmatched
+ * legacy requests and failures retain their principal, with no exact delta.
+ * Confirmations and unrelated events do not produce a withdrawal effect.
+ * Results keep the input order of the retained rows. This does not fetch
+ * history or establish that the supplied rows cover the window.
+ */
+export function projectWithdrawalHistoryEffects(
+  addressHex: string,
+  events: readonly AccountEvent[],
+): WithdrawalHistoryEffect[] {
+  const owner = historyOwner(addressHex);
+  const accounted = new Map<string, WithdrawalHistoryEffect>();
+  const effects: WithdrawalHistoryEffect[] = [];
+
+  for (const event of events) {
+    if (event.owner !== owner)
+      throw new Error("Withdrawal history owner mismatch");
+    const { eventType, payload } = event;
+    if (
+      eventType !== "withdrawal_accounted" &&
+      eventType !== "withdraw_requested" &&
+      eventType !== "withdrawal_failed" &&
+      eventType !== "withdrawn"
+    )
+      continue;
+
+    if (
+      (payload.owner !== undefined || eventType === "withdrawal_accounted") &&
+      payload.owner !== owner
+    )
+      throw new Error("Withdrawal history payload owner mismatch");
+
+    const withdrawalId =
+      eventType === "withdrawn"
+        ? null
+        : amount(payload.withdrawal_id, "withdrawal_id");
+    if (eventType === "withdrawal_accounted") {
+      const { leg } = payload;
+      if (leg !== "debit" && leg !== "refund")
+        throw new Error("Invalid withdrawal history leg");
+      const net = amount(payload.amount_micro_usdc, "amount_micro_usdc");
+      const fee = amount(payload.fee_micro_usdc, "fee_micro_usdc");
+      const gross = net + fee;
+      if (gross > U64_MAX) throw new Error("Invalid withdrawal history gross");
+      const effect: WithdrawalHistoryEffect = {
+        event,
+        withdrawalId,
+        leg,
+        amount: net,
+        fee,
+        signedDelta: leg === "debit" ? -gross : gross,
+      };
+      const key = legKey(effect);
+      if (accounted.has(key))
+        throw new Error("Duplicate withdrawal accounting leg");
+      accounted.set(key, effect);
+      effects.push(effect);
+    } else {
+      const net = amount(payload.amount, "amount");
+      effects.push({
+        event,
+        withdrawalId,
+        leg: eventType === "withdrawal_failed" ? "refund" : "debit",
+        amount: net,
+        fee: null,
+        signedDelta: eventType === "withdrawn" ? -net : null,
+      });
+    }
+  }
+
+  return effects.filter((effect) => {
+    if (effect.signedDelta !== null) return true;
+    const exact = accounted.get(legKey(effect));
+    if (exact?.event.blockHeight !== effect.event.blockHeight) return true;
+    if (exact.amount !== effect.amount)
+      throw new Error("Withdrawal history companion amount mismatch");
+    return false;
+  });
+}

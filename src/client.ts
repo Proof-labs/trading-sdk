@@ -2582,7 +2582,9 @@ export class ExchangeClient {
    * capped after merging each kind's first page. This is not withdrawal status:
    * ownerless confirmation events
    * are not indexed for the account. Use queryWithdrawal(id) for status.
-   * Request/refund amounts exclude fees; unknown signedDelta stays empty. */
+   * Request/refund amounts exclude fees; unknown signedDelta stays empty.
+   * For saved account events with withdrawal accounting, see
+   * {@link projectWithdrawalHistoryEffects}. */
   async queryHistoryWithdrawals(
     addressHex?: string,
     opts?: { fromMs?: number; toMs?: number; limit?: number },
