@@ -256,15 +256,12 @@ export function registeredSigningMessage(
   seq: bigint,
   address: Uint8Array,
 ): Uint8Array {
-  const { actionType, fields } = toWasmFields(action);
-  const wasm = getWasm();
-  const payload = wasm.encode_payload(actionType, fields);
-  return wasm.registered_signing_message(
+  return getWasm().registered_signing_message(
     chainId,
-    actionType,
+    ActionType[action.type],
     checkSeq(seq),
     address,
-    payload,
+    encodePayloadBytes(action),
   );
 }
 
