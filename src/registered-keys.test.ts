@@ -146,6 +146,37 @@ describe("version 3 envelopes", () => {
   });
 });
 
+describe("registeredSigningMessage", () => {
+  it("refuses an operator receipt registry below the signature floor", () => {
+    // Signing in process and signing outside it refuse the same payloads.
+    const action: Action = {
+      type: "ProposeAdminAction",
+      data: {
+        proposer: new Uint8Array(20),
+        registryVersion: 2n,
+        action: {
+          kind: "SetOperatorReceiptRegistry",
+          value: {
+            deploymentId: new Uint8Array(32).fill(0xcd),
+            epoch: 2n,
+            threshold: 1,
+            operatorKeys: [1, 2, 3].map((b) => new Uint8Array(32).fill(b)),
+          },
+        },
+      },
+    };
+    const key = { scheme: KeyScheme.MlDsa65, seed: new Uint8Array(32).fill(3) };
+    const address = registeredAddress(registeredPublicKey(key));
+    const floor = /threshold 1 is outside 2..=3/;
+    expect(() =>
+      signAndEncodeRegistered(UNBOUND_CHAIN_ID, action, 1n, key),
+    ).toThrow(floor);
+    expect(() =>
+      registeredSigningMessage(UNBOUND_CHAIN_ID, action, 1n, address),
+    ).toThrow(floor);
+  });
+});
+
 describe("RegisterKey in a version 2 envelope", () => {
   const key = { scheme: KeyScheme.Ed25519, seed: new Uint8Array(32).fill(6) };
   const action: Action = {
