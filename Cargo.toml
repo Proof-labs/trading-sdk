@@ -9,8 +9,3 @@ members = [
 ]
 resolver = "2"
 
-# Interim pin: the version 3 envelope, RegisterKey and SetValidators are on the
-# exchange stack ending at exchange#1828. Replace this with the Proof-labs/wire
-# mirror commit once that stack merges.
-[patch."https://github.com/Proof-labs/wire.git"]
-proof-wire = { git = "https://github.com/Proof-labs/exchange.git", rev = "e13831828bd56062721b8c12a2cc58883dc33219" }
