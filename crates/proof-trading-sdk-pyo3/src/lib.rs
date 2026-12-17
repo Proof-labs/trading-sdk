@@ -215,6 +215,21 @@ fn registered_public_key<'py>(
     Ok(PyBytes::new(py, key.as_bytes()))
 }
 
+/// The 20-byte address a registered `public_key` signs for:
+/// `scheme || keccak256(scheme || key)[..19]`.
+#[pyfunction]
+fn registered_address<'py>(
+    py: Python<'py>,
+    scheme: u8,
+    public_key: &[u8],
+) -> PyResult<Bound<'py, PyBytes>> {
+    let scheme = core_sdk::keys::Scheme::try_from(scheme)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let key = core_sdk::keys::PublicKey::new(scheme, public_key.to_vec())
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok(PyBytes::new(py, key.address().as_bytes()))
+}
+
 /// Sign a pre-encoded payload with a registered key and encode the version 3
 /// envelope `[3, action_type, seq, address, payload, signature]`.
 #[pyfunction]
@@ -808,6 +823,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add_function(wrap_pyfunction!(sign_and_encode, m)?)?;
     m.add_function(wrap_pyfunction!(registered_public_key, m)?)?;
+    m.add_function(wrap_pyfunction!(registered_address, m)?)?;
     m.add_function(wrap_pyfunction!(sign_and_encode_registered, m)?)?;
     m.add_function(wrap_pyfunction!(sign_account_ws_auth, m)?)?;
     m.add_function(wrap_pyfunction!(encode_signed_tx, m)?)?;

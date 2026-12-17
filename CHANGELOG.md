@@ -20,7 +20,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `encodeRegisteredTx` for an external signer, `generateRegisteredKey`,
   `registeredPublicKey`, `registeredAddress` and
   `ExchangeClient.submitRegisteredTx`. Python: `RegisterKey`,
-  `registered_public_key` and `sign_and_encode_registered`. Rust:
+  `registered_public_key`, `registered_address` and
+  `sign_and_encode_registered`. Rust:
   `registered::RegisteredKey` and `registered::sign_and_encode`.
 - **TypeScript:** the admin action `SetValidators` (inner tag 0x26), which
   replaces the validator set with the keys registered under its addresses,
