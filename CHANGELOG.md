@@ -9,6 +9,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **TypeScript:** `projectWithdrawalHistoryEffects` reports exact debits and
+  refunds from saved withdrawal accounting events. Legacy requests and failures
+  without a matching accounting event have no exact balance delta.
 - **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
   `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
   `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is
@@ -71,6 +74,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **TypeScript:** `queryHistoryAccountEventsPage` preserves event IDs above
+  `Number.MAX_SAFE_INTEGER` as exact `bigint` values.
 - **Rust core:** signed submissions may be up to 12,276 bytes, the most the
   gateway's 16 KiB `/exchange` body takes after base64. The old 4,096-byte
   client limit refused full 100-entry order lists locally (`InvalidInput`)
