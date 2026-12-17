@@ -511,6 +511,7 @@ export {
   type SignedBridgeBinding,
   type BridgeMessageFields,
   type BridgeMessageSigner,
+  type BridgeSigner,
   type PayoutIdentity,
   type WithdrawalAuthorizationV1,
 } from "./bridge.js";
