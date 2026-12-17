@@ -69,6 +69,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Breaking wire, all three SDKs:** follows proof-wire 18.0.0 (exchange
+  2.34.0, protocol 22.0). Rust callers of the re-exported wire types:
+  `codec::decode_tx_raw` returns `signer: TxSigner` instead of `pubkey` and
+  `signature`, and `AccountFeeOverrideChange` takes an `OwnerAddress` and a
+  `FeeOverrideSeq`.
 - **All three SDKs:** the version 2 signers (`signAndEncode`,
   `ExchangeClient.signTx` / `submitTx`, Python `sign_and_encode`, Rust
   `sign_action`) refuse `RegisterKey`, which the engine refuses in a version 2

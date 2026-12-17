@@ -527,7 +527,8 @@ const txBytes = signAndEncode(chainId, action, seq, privateKey);
 // txBytes is ready to POST to gateway or broadcast_tx_sync
 
 const decoded = decodeTx(txBytes);
-// { version, actionType, seq, payload, pubkey, signature }
+// { version: 2, action, seq, pubkey, signature }, or
+// { version: 3, action, seq, address, signature } for a registered key
 ```
 
 ## Example

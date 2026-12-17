@@ -51,7 +51,8 @@ impl RegisteredKey {
             Self::Ed25519(key) => key.verifying_key().to_bytes().to_vec(),
             Self::MlDsa65(key) => key.verifying_key().encode().to_vec(),
         };
-        PublicKey::new(self.scheme(), bytes).unwrap_or_else(|_| unreachable!())
+        PublicKey::new(self.scheme(), bytes)
+            .unwrap_or_else(|_| unreachable!("a derived key has its scheme's length"))
     }
 
     /// The account this key signs for.

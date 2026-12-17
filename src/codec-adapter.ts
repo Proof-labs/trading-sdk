@@ -930,7 +930,7 @@ function fromWasmValue(camelKey: string, value: unknown): unknown {
       m instanceof Uint8Array ? m : Uint8Array.from(m as number[]),
     );
   }
-  // SetValidators `validators`: [address, power] pairs, the address a
+  // SetValidators `validators`: `{ address, power }` objects, the address a
   // 20-byte array.
   if (camelKey === "validators" && Array.isArray(value)) {
     return value.map((v) => {
