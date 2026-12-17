@@ -317,11 +317,13 @@ are monitoring signals rather than faults. `faults` follows
 Use `projectWithdrawalHistoryEffects(owner, events)` on one owner's saved
 `queryHistoryAccountEventsPage` rows. Collect all pages for the report's time
 window without an event-type filter before projecting them. A
-`withdrawal_accounted` row records net plus
-the frozen fee as a negative debit or positive refund, in exact `bigint`
-micro-USDC. Its companion request or failure in the same block does not count
-again. An unmatched legacy request or failure reports its principal and a
-`null` delta, not a zero fee.
+`withdrawal_accounted` row gives an exact `bigint` delta in micro-USDC:
+net plus the frozen fee, negative for a debit and positive for a refund.
+It counts even if its companion request or failure is missing. When both
+rows are present in the same block, the companion does not count again.
+An unmatched legacy request or failure reports its principal and a `null`
+delta, not a zero fee. The helper rejects duplicate withdrawal rows and
+conflicting accounting amounts.
 
 The helper cannot tell whether the saved rows are complete or whether the
 indexer has caught up. It does not change `queryHistoryWithdrawals`, which is
