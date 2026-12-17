@@ -232,6 +232,52 @@ describe("projectWithdrawalHistoryEffects", () => {
     },
   );
 
+  it.each([
+    { kind: "legacy debit", exactLeg: "refund" },
+    { kind: "legacy refund", exactLeg: "debit" },
+  ] as const)(
+    "rejects a conflicting $kind regardless of input order",
+    ({ exactLeg }) => {
+      const legacy = row(
+        exactLeg === "refund" ? "withdraw_requested" : "withdrawal_failed",
+        exactLeg === "refund" ? 10n : 11n,
+        1n,
+        { withdrawal_id: id, amount: "500" },
+      );
+      const exact = accounted(exactLeg, exactLeg === "refund" ? 11n : 10n, 2n);
+      for (const events of [
+        [legacy, exact],
+        [exact, legacy],
+      ]) {
+        expect(() => projectWithdrawalHistoryEffects(owner, events)).toThrow(
+          "Withdrawal history debit and refund mismatch",
+        );
+      }
+      const matching = {
+        ...legacy,
+        payload: { withdrawal_id: id, amount: net },
+      };
+      for (const events of [
+        [matching, exact],
+        [exact, matching],
+      ]) {
+        const effects = projectWithdrawalHistoryEffects(owner, events);
+        expect(effects.map(({ event }) => event)).toEqual(events);
+        expect(
+          effects.find(({ event }) => event === matching)?.signedDelta,
+        ).toBe(null);
+      }
+    },
+  );
+
+  it("keeps a zero fee exact when only one leg is available", () => {
+    const event = accounted("debit", 10n, 1n);
+    event.payload = { ...event.payload, fee_micro_usdc: "0" };
+    expect(projectWithdrawalHistoryEffects(owner, [event])).toMatchObject([
+      { event, fee: 0n, signedDelta: -BigInt(net) },
+    ]);
+  });
+
   it("rejects duplicate accounting legs and conflicting companion amounts", () => {
     const debit = accounted("debit", 10n, 2n);
     expect(() =>
@@ -254,6 +300,7 @@ describe("projectWithdrawalHistoryEffects", () => {
     { payload: { leg: "paid" }, error: "leg" },
     { payload: { withdrawal_id: Number(id) }, error: "withdrawal_id" },
     { payload: { amount_micro_usdc: "-1" }, error: "amount_micro_usdc" },
+    { payload: { amount_micro_usdc: "0" }, error: "amount_micro_usdc" },
     { payload: { fee_micro_usdc: undefined }, error: "fee_micro_usdc" },
     {
       payload: { fee_micro_usdc: "18446744073709551616" },

@@ -16,10 +16,10 @@ export interface WithdrawalHistoryEffect {
   signedDelta: bigint | null;
 }
 
-function amount(value: unknown, field: string): bigint {
+function amount(value: unknown, field: string, allowZero = true): bigint {
   if (typeof value === "string" && /^[0-9]{1,20}$/.test(value)) {
     const parsed = BigInt(value);
-    if (parsed <= U64_MAX) return parsed;
+    if (parsed <= U64_MAX && (allowZero || parsed > 0n)) return parsed;
   }
   throw new Error(`Invalid withdrawal history ${field}`);
 }
@@ -49,7 +49,7 @@ export function projectWithdrawalHistoryEffects(
 ): WithdrawalHistoryEffect[] {
   const owner = historyOwner(addressHex);
   const accounted = new Map<string, WithdrawalHistoryEffect>();
-  const legacyLegs = new Set<string>();
+  const legacyLegs = new Map<string, bigint>();
   const eventIds = new Set<bigint>();
   const effects: WithdrawalHistoryEffect[] = [];
 
@@ -83,7 +83,7 @@ export function projectWithdrawalHistoryEffects(
       const { leg } = payload;
       if (leg !== "debit" && leg !== "refund")
         throw new Error("Invalid withdrawal history leg");
-      const net = amount(payload.amount_micro_usdc, "amount_micro_usdc");
+      const net = amount(payload.amount_micro_usdc, "amount_micro_usdc", false);
       const fee = amount(payload.fee_micro_usdc, "fee_micro_usdc");
       const gross = net + fee;
       if (gross > U64_MAX) throw new Error("Invalid withdrawal history gross");
@@ -112,7 +112,7 @@ export function projectWithdrawalHistoryEffects(
         const key = legKey(withdrawalId, leg);
         if (legacyLegs.has(key))
           throw new Error("Duplicate legacy withdrawal leg");
-        legacyLegs.add(key);
+        legacyLegs.set(key, net);
       }
       effects.push({
         event,
@@ -127,6 +127,17 @@ export function projectWithdrawalHistoryEffects(
 
   return effects.filter((effect) => {
     if (effect.signedDelta !== null) return true;
+    const oppositeKey = legKey(
+      effect.withdrawalId,
+      effect.leg === "debit" ? "refund" : "debit",
+    );
+    const exactOpposite = accounted.get(oppositeKey);
+    const legacyOpposite = legacyLegs.get(oppositeKey);
+    if (
+      (exactOpposite && exactOpposite.amount !== effect.amount) ||
+      (legacyOpposite !== undefined && legacyOpposite !== effect.amount)
+    )
+      throw new Error("Withdrawal history debit and refund mismatch");
     const exact = accounted.get(legKey(effect.withdrawalId, effect.leg));
     if (exact?.event.blockHeight !== effect.event.blockHeight) return true;
     if (exact.amount !== effect.amount)
