@@ -578,8 +578,14 @@ describe("queryHistoryAccountEventsPage", () => {
 
   it.each([
     [
-      "a string event id",
+      "a string event id within the safe number range",
       { event_id: "10" },
+      "malformed",
+      "account events.event id",
+    ],
+    [
+      "an event id beyond the indexer's signed integer range",
+      { event_id: "9223372036854775808" },
       "malformed",
       "account events.event id",
     ],

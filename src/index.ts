@@ -83,6 +83,10 @@ export {
   type FundingPaymentsPage,
 } from "./account-history.js";
 export {
+  projectWithdrawalHistoryEffects,
+  type WithdrawalHistoryEffect,
+} from "./withdrawal-accounting-history.js";
+export {
   type Address,
   Side,
   TimeInForce,

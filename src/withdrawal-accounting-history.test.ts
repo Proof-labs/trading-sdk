@@ -1,0 +1,218 @@
+import { describe, expect, it } from "vitest";
+import {
+  ExchangeClient,
+  projectWithdrawalHistoryEffects,
+  type AccountEvent,
+} from "./index.js";
+
+const owner = "ab".repeat(20) as AccountEvent["owner"];
+const id = "9007199254740993";
+const net = "9007199254740995";
+const fee = "9007199254740997";
+const eventIdBase = 1n << 53n;
+const blockTime = "2026-12-17T11:00:00Z";
+const txHash = "AB".repeat(32);
+
+function row(
+  eventType: string,
+  blockHeight: bigint,
+  eventId: bigint,
+  payload: Record<string, unknown>,
+): AccountEvent {
+  return {
+    eventType,
+    owner,
+    blockHeight,
+    blockTime,
+    eventId,
+    eventIndex: 0,
+    txHash,
+    payload,
+  };
+}
+
+function accounted(
+  leg: "debit" | "refund",
+  blockHeight: bigint,
+  eventId: bigint,
+) {
+  return row("withdrawal_accounted", blockHeight, eventId, {
+    owner,
+    withdrawal_id: id,
+    amount_micro_usdc: net,
+    fee_micro_usdc: fee,
+    leg,
+  });
+}
+
+describe("projectWithdrawalHistoryEffects", () => {
+  it("counts net plus fee once per leg when companions straddle pages", async () => {
+    const debit = accounted("debit", 10n, eventIdBase + 2n);
+    const refund = accounted("refund", 11n, eventIdBase + 4n);
+    const request = row("withdraw_requested", 10n, eventIdBase + 1n, {
+      owner,
+      withdrawal_id: id,
+      amount: net,
+    });
+    const failure = row("withdrawal_failed", 11n, eventIdBase + 3n, {
+      owner,
+      withdrawal_id: id,
+      amount: net,
+    });
+    const records = [request, debit, failure, refund];
+    const client = new ExchangeClient({
+      gatewayUrl: "http://gateway",
+      httpTransport: async (input) => {
+        const params = new URL(String(input)).searchParams;
+        const index = Number(params.get("cursor") ?? 0);
+        const event = records[index]!;
+        return Response.json({
+          account_events: [
+            {
+              event_type: event.eventType,
+              owner,
+              event_id: event.eventId.toString(),
+              block_height: Number(event.blockHeight),
+              block_time: event.blockTime,
+              tx_hash: event.txHash,
+              event_index: event.eventIndex,
+              payload: event.payload,
+            },
+          ],
+          next_cursor: index < records.length - 1 ? String(index + 1) : "",
+        });
+      },
+    });
+    const events: AccountEvent[] = [];
+    let cursor = "";
+    for (const record of records) {
+      const page = await client.queryHistoryAccountEventsPage(owner, {
+        order: "asc",
+        limit: 1,
+        cursor,
+      });
+      expect(page.events).toEqual([record]);
+      events.push(...page.events);
+      cursor = page.nextCursor;
+    }
+    expect(cursor).toBe("");
+    expect(projectWithdrawalHistoryEffects(owner, events)).toEqual([
+      {
+        event: debit,
+        withdrawalId: BigInt(id),
+        leg: "debit",
+        amount: BigInt(net),
+        fee: BigInt(fee),
+        signedDelta: -18_014_398_509_481_992n,
+      },
+      {
+        event: refund,
+        withdrawalId: BigInt(id),
+        leg: "refund",
+        amount: BigInt(net),
+        fee: BigInt(fee),
+        signedDelta: 18_014_398_509_481_992n,
+      },
+    ]);
+  });
+
+  it("retains unknown legacy deltas, including the older debit of an accounted refund", () => {
+    const debit = row("withdraw_requested", 10n, 1n, {
+      withdrawal_id: id,
+      amount: net,
+    });
+    const failure = row("withdrawal_failed", 11n, 2n, {
+      withdrawal_id: "9",
+      amount: "8",
+    });
+    const direct = row("withdrawn", 11n, 3n, { amount: "7" });
+    const confirmed = row("withdrawal_confirmed", 11n, 4n, {
+      withdrawal_id: "6",
+    });
+    const refund = accounted("refund", 12n, 5n);
+    expect(
+      projectWithdrawalHistoryEffects(`0x${owner.toUpperCase()}`, [
+        refund,
+        confirmed,
+        direct,
+        failure,
+        debit,
+      ]),
+    ).toMatchObject([
+      { event: refund, leg: "refund", signedDelta: 18_014_398_509_481_992n },
+      { event: direct, withdrawalId: null, fee: null, signedDelta: -7n },
+      {
+        event: failure,
+        leg: "refund",
+        amount: 8n,
+        fee: null,
+        signedDelta: null,
+      },
+      {
+        event: debit,
+        leg: "debit",
+        amount: BigInt(net),
+        fee: null,
+        signedDelta: null,
+      },
+    ]);
+  });
+
+  it("does not replace a legacy row in a different block", () => {
+    const request = row("withdraw_requested", 9n, 1n, {
+      withdrawal_id: id,
+      amount: net,
+    });
+    const debit = accounted("debit", 10n, 2n);
+    expect(
+      projectWithdrawalHistoryEffects(owner, [request, debit]),
+    ).toMatchObject([
+      { event: request, signedDelta: null },
+      { event: debit, signedDelta: -18_014_398_509_481_992n },
+    ]);
+  });
+
+  it("rejects duplicate accounting legs and conflicting companion amounts", () => {
+    const debit = accounted("debit", 10n, 2n);
+    expect(() =>
+      projectWithdrawalHistoryEffects(owner, [
+        debit,
+        accounted("debit", 11n, 3n),
+      ]),
+    ).toThrow("Duplicate withdrawal accounting leg");
+    const request = row("withdraw_requested", 10n, 1n, {
+      withdrawal_id: id,
+      amount: "8",
+    });
+    expect(() =>
+      projectWithdrawalHistoryEffects(owner, [debit, request]),
+    ).toThrow("companion amount mismatch");
+  });
+
+  it.each([
+    { payload: { owner: undefined }, error: "payload owner mismatch" },
+    { payload: { leg: "paid" }, error: "leg" },
+    { payload: { withdrawal_id: Number(id) }, error: "withdrawal_id" },
+    { payload: { amount_micro_usdc: "-1" }, error: "amount_micro_usdc" },
+    { payload: { fee_micro_usdc: undefined }, error: "fee_micro_usdc" },
+    {
+      payload: { fee_micro_usdc: "18446744073709551616" },
+      error: "fee_micro_usdc",
+    },
+    { payload: { fee_micro_usdc: "18446744073709551615" }, error: "gross" },
+  ])("rejects invalid accounting attributes ($error)", ({ payload, error }) => {
+    const event = accounted("refund", 10n, 1n);
+    event.payload = { ...event.payload, ...payload };
+    expect(() => projectWithdrawalHistoryEffects(owner, [event])).toThrow(
+      error,
+    );
+  });
+
+  it("rejects rows filed under a different owner", () => {
+    expect(() =>
+      projectWithdrawalHistoryEffects("cd".repeat(20), [
+        accounted("debit", 10n, 1n),
+      ]),
+    ).toThrow("Withdrawal history owner mismatch");
+  });
+});
