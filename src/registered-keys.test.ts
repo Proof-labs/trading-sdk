@@ -2,7 +2,7 @@
 // action after it, for Ed25519 and ML-DSA-65.
 
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   decodeTx,
   encodePayloadBytes,
@@ -11,7 +11,7 @@ import {
   signAndEncode,
   signAndEncodeRegistered,
 } from "./codec.js";
-import { ExchangeClient } from "./client.js";
+import { ExchangeClient, type TxResult } from "./client.js";
 import { bytesToHex, hexToBytes, UNBOUND_CHAIN_ID } from "./crypto.js";
 import { ACTION_TAG_BY_KIND } from "./governance-query.js";
 import {
@@ -174,6 +174,29 @@ describe("registeredSigningMessage", () => {
     expect(() =>
       registeredSigningMessage(UNBOUND_CHAIN_ID, action, 1n, address),
     ).toThrow(floor);
+  });
+});
+
+describe("submitRegisteredTx", () => {
+  it("signs the action and key as they were when it was called", async () => {
+    const client = new ExchangeClient({ gatewayUrl: "http://g", chainId: "c" });
+    const submit = vi
+      .spyOn(client, "submitSignedTx")
+      .mockResolvedValue({} as TxResult);
+    const key = { scheme: KeyScheme.Ed25519, seed: new Uint8Array(32).fill(8) };
+    const address = registeredAddress(registeredPublicKey(key));
+    const action = structuredClone(REVOKE);
+
+    const pending = client.submitRegisteredTx(action, key);
+    // The call is still resolving its chain id here.
+    if (action.type === "RevokeAgent") action.data.agentPubkey.fill(0x33);
+    key.seed.fill(9);
+    await pending;
+
+    const decoded = decodeTx(submit.mock.calls[0]![0]);
+    if (decoded.version !== 3) throw new Error("expected a version 3 envelope");
+    expect(decoded.action).toEqual(REVOKE);
+    expect(decoded.address).toEqual(address);
   });
 });
 
