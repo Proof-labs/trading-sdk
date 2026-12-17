@@ -1008,6 +1008,17 @@ The signature covers
 `DOMAIN_PREFIX(16B) || chain_id(32B) || action_type(1B) || seq(8B BE) || payload`.
 The 32-byte `chain_id` binding closes the cross-chain replay vector.
 
+A key registered on chain with `RegisterKey` (Ed25519 or ML-DSA-65) signs a
+version 3 envelope, which names the key's address instead of carrying the key:
+
+```
+[3, action_type, seq, address(20B), payload, signature]
+```
+
+Its signature covers
+`"ProofExchange-v4"(16B) || chain_id(32B) || 3(1B) || action_type(1B) || seq(8B BE) || address(20B) || payload`.
+Sign it with `signAndEncodeRegistered` or `ExchangeClient.submitRegisteredTx`.
+
 `seq` is a timestamp nonce — a millisecond Unix timestamp chosen by the client.
 The SDK allocates via `max(now_ms, last_nonce + 1)`. The engine validates
 against a sliding window and rejects replays with code 21.

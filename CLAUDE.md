@@ -107,13 +107,19 @@ internally). See `docs/adr/0001-wasm-core-vs-parallel-types.md`.
 
 - All messages are MessagePack **positional arrays**, never maps. Field order
   is the wire layout — never reorder.
-- Envelope: `[version=2, action_type, seq, payload, pubkey(32B), signature(64B)]`.
+- Version 2 envelope: `[version=2, action_type, seq, payload, pubkey(32B), signature(64B)]`.
   Signature covers
   `DOMAIN_PREFIX(16B) || chain_id(32B) || action_type(1B) || seq(8B BE) || payload`.
+- Version 3 envelope, signed by a key registered with `RegisterKey`:
+  `[version=3, action_type, seq, address(20B), payload, signature]`. Signature covers
+  `"ProofExchange-v4"(16B) || chain_id(32B) || 3(1B) || action_type(1B) || seq(8B BE) || address(20B) || payload`.
+  The address's first byte is the key's scheme, which sets the signature length:
+  64 bytes for Ed25519 (0x01), 3,309 for ML-DSA-65 (0x02).
 - **Two distinct version numbers — do not conflate them:**
-  - The **envelope `version` byte** is `2` (first array element). The exchange
-    engine accepts only `[2]`.
-  - The **signing domain prefix** is `"ProofExchange-v3"` (16B) — the V3 signing
+  - The **envelope `version` byte** is the first array element: `2`, or `3` for a
+    registered key (from protocol 22.0).
+  - The **signing domain prefix** of a version 2 envelope is `"ProofExchange-v3"`,
+    and of a version 3 envelope `"ProofExchange-v4"` (16B each). The first is the V3 signing
     layout above, which binds `chain_id`. It was bumped to v3 when chain_id
     binding landed, and the exchange engine signs/verifies under v3.
   - Verified byte-identical against the golden vectors in
