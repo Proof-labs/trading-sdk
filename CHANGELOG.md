@@ -9,40 +9,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **All three SDKs:** keys registered on chain and the version 3 envelope they
-  sign, `[3, action_type, seq, address(20), payload, signature]`, for Ed25519
-  (scheme 0x01) and ML-DSA-65 (scheme 0x02, FIPS 204). A key derives from a
-  32-byte seed and owns `scheme || keccak256(scheme || key)[..19]`.
-  `RegisterKey` (0x39) registers it, signed by that key; it signs other
-  actions from the next block. ML-DSA-65 signs deterministically in the Rust
-  core (`ml-dsa`), so WASM needs no random source. TypeScript:
-  `signAndEncodeRegistered`, `registeredSigningMessage` and
-  `encodeRegisteredTx` for an external signer, `generateRegisteredKey`,
-  `registeredPublicKey`, `registeredAddress` and
-  `ExchangeClient.submitRegisteredTx`. Python: `RegisterKey`,
-  `registered_public_key`, `registered_address` and
-  `sign_and_encode_registered`. Rust:
-  `registered::RegisteredKey` and `registered::sign_and_encode`.
-- **TypeScript:** the admin action `SetValidators` (inner tag 0x26), which
-  replaces the validator set with the keys registered under its addresses,
-  each at its own power (`ValidatorPower`: address, power).
-- **TypeScript:** `ExchangeClient.queryValidators()` reads `GET /v2/validators`,
-  the validator set the engine recorded (`Validator`: address, scheme, key,
-  power), or `null` on a chain with no recorded set.
-- **All three SDKs:** error codes 160 `KeyNotRegistered` and 161
-  `ValidatorSetRefused`.
-
-- **All three SDKs:** the version 2 financial read, `GET /v2/financial/state`
-  (proof-wire `query_v2::FinancialState`, decoded in the Rust core), with each
-  account's stored `fee_override_seq`: the highest seq a quorum
-  `SetAccountFeeOverride` has accepted, so a proposal can name a higher one.
-  TypeScript `queryFinancialStateV2(selection)` returns `FinancialStateView`
-  with `feeOverrideSeq`; Python `financial_state_v2(markets, owners)`; Rust
-  `query::decode_financial_state`. A nil seq means none was accepted; a node
-  that predates the field omits it, and the SDKs say so (`feeOverrideSeq` is
-  the `FeeOverrideSeqRead` union `{ reported: true, seq }` or
-  `{ reported: false }` in TypeScript, no `fee_override_seq` key in Python,
-  `false` as the second value in Rust). The version 1 read is unchanged.
 - **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
   `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
   `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is
@@ -70,44 +36,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **Breaking wire, all three SDKs:** follows proof-wire 18.0.0 (exchange
-  2.34.0, protocol 22.0). Rust callers of the re-exported wire types:
-  `codec::decode_tx_raw` returns `signer: TxSigner` instead of `pubkey` and
-  `signature`, and `AccountFeeOverrideChange` takes an `OwnerAddress` and a
-  `FeeOverrideSeq`.
-- **All three SDKs:** the version 2 signers (`signAndEncode`,
-  `ExchangeClient.signTx` / `submitTx`, Python `sign_and_encode`, Rust
-  `sign_action`) refuse `RegisterKey`, which the engine refuses in a version 2
-  envelope, and name the registered signer instead.
-- **TypeScript (breaking type):** `decodeTx` returns `DecodedTx`, a union on
-  `version`: version 2 carries `pubkey`, version 3 the signer's `address`.
-  Narrow on `version` before reading `pubkey`. Python `decode_tx` returns
-  `address` instead of `pubkey` for a version 3 envelope.
-
-- **Breaking wire, all three SDKs:** follows the major wire release that
-  retires the direct `Deposit` and `Withdraw` and every authority list but
-  the oracle's: proof-wire 17.0.0 (exchange 2.32.0, protocol 20.0,
-  [exchange#1681](https://github.com/Proof-labs/exchange/pull/1681)).
-  - `UpdateAuthoritySet` names only the oracle list: `AuthorityDomain` is
-    `"Oracle"` (TypeScript) and `{"domain": "Oracle"}` (Python). A proposal
-    naming lists 2 to 6 (composite feeder, relayer, custody, market
-    parameters, scheduled operations) no longer encodes, decodes or hashes.
-    In TypeScript, a stored proposal that names one reads with
-    `action: null` and `actionError` set, as any action the wire cannot
-    read.
-  - The authorities read (`queryAuthorities`, Python `authorities()`, Rust
-    `governance_reads::decode_authorities`) returns only the oracle list.
-    The engine's response keeps its six slots, the five retired ones empty
-    from protocol 20; all six are still validated, and the retired ones are
-    dropped. TypeScript and Python `AuthoritiesSnapshot` lose `relayer` and
-    `custody`; Rust `decode_authorities` returns proof-wire's
-    `query_v2::Authorities` instead of `query::AuthoritiesSnapshot`, which is
-    no longer re-exported.
-  - The event oracle source `RelayerAttested` no longer decodes as
-    `QuorumAttested`; only `QuorumAttested` reads.
-  - The `UpdateAuthoritySet` conformance vectors and proposal content-hash
-    goldens name `Oracle` (hash re-pinned to exchange-wire's
-    `admin_proposal_content_hash`).
 - **Breaking (Python):** Bridge reads use the shared Rust decoder. Payout
   config returns `None` only for explicit MessagePack nil, not for a missing,
   empty, or non-string `data` value. Invalid Base64 and malformed MessagePack
@@ -141,6 +69,98 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Breaking (Rust):** `Error::OrderResultUnreadable` carries only the
   receipt; the event that did not parse is in `receipt.events`.
 
+### Fixed
+
+- **Rust core:** signed submissions may be up to 12,276 bytes, the most the
+  gateway's 16 KiB `/exchange` body takes after base64. The old 4,096-byte
+  client limit refused full 100-entry order lists locally (`InvalidInput`)
+  before they reached the gateway.
+- Python order results reject malformed or out-of-range integer attributes,
+  a non-string `unfilled` reason and non-string order lists as
+  `OrderResultUnreadable`, preserving the executed transaction's hash for
+  reconciliation.
+
+## [18.0.0] — 2026-12-17
+
+npm only: a MAJOR on proof-wire 18.0.0 (exchange 2.34.0, protocol 22.0). The
+Rust and Python entries above stay under [Unreleased].
+
+### Added
+
+- **All three SDKs:** keys registered on chain and the version 3 envelope they
+  sign, `[3, action_type, seq, address(20), payload, signature]`, for Ed25519
+  (scheme 0x01) and ML-DSA-65 (scheme 0x02, FIPS 204). A key derives from a
+  32-byte seed and owns `scheme || keccak256(scheme || key)[..19]`.
+  `RegisterKey` (0x39) registers it, signed by that key; it signs other
+  actions from the next block. ML-DSA-65 signs deterministically in the Rust
+  core (`ml-dsa`), so WASM needs no random source. TypeScript:
+  `signAndEncodeRegistered`, `registeredSigningMessage` and
+  `encodeRegisteredTx` for an external signer, `generateRegisteredKey`,
+  `registeredPublicKey`, `registeredAddress` and
+  `ExchangeClient.submitRegisteredTx`. Python: `RegisterKey`,
+  `registered_public_key`, `registered_address` and
+  `sign_and_encode_registered`. Rust:
+  `registered::RegisteredKey` and `registered::sign_and_encode`.
+- **TypeScript:** the admin action `SetValidators` (inner tag 0x26), which
+  replaces the validator set with the keys registered under its addresses,
+  each at its own power (`ValidatorPower`: address, power).
+- **TypeScript:** `ExchangeClient.queryValidators()` reads `GET /v2/validators`,
+  the validator set the engine recorded (`Validator`: address, scheme, key,
+  power), or `null` on a chain with no recorded set.
+- **All three SDKs:** error codes 160 `KeyNotRegistered` and 161
+  `ValidatorSetRefused`.
+- **All three SDKs:** the version 2 financial read, `GET /v2/financial/state`
+  (proof-wire `query_v2::FinancialState`, decoded in the Rust core), with each
+  account's stored `fee_override_seq`: the highest seq a quorum
+  `SetAccountFeeOverride` has accepted, so a proposal can name a higher one.
+  TypeScript `queryFinancialStateV2(selection)` returns `FinancialStateView`
+  with `feeOverrideSeq`; Python `financial_state_v2(markets, owners)`; Rust
+  `query::decode_financial_state`. A nil seq means none was accepted; a node
+  that predates the field omits it, and the SDKs say so (`feeOverrideSeq` is
+  the `FeeOverrideSeqRead` union `{ reported: true, seq }` or
+  `{ reported: false }` in TypeScript, no `fee_override_seq` key in Python,
+  `false` as the second value in Rust). The version 1 read is unchanged.
+
+### Changed
+
+- **Breaking wire, all three SDKs:** follows proof-wire 18.0.0 (exchange
+  2.34.0, protocol 22.0). Rust callers of the re-exported wire types:
+  `codec::decode_tx_raw` returns `signer: TxSigner` instead of `pubkey` and
+  `signature`, and `AccountFeeOverrideChange` takes an `OwnerAddress` and a
+  `FeeOverrideSeq`.
+- **All three SDKs:** the version 2 signers (`signAndEncode`,
+  `ExchangeClient.signTx` / `submitTx`, Python `sign_and_encode`, Rust
+  `sign_action`) refuse `RegisterKey`, which the engine refuses in a version 2
+  envelope, and name the registered signer instead.
+- **TypeScript (breaking type):** `decodeTx` returns `DecodedTx`, a union on
+  `version`: version 2 carries `pubkey`, version 3 the signer's `address`.
+  Narrow on `version` before reading `pubkey`. Python `decode_tx` returns
+  `address` instead of `pubkey` for a version 3 envelope.
+- **Breaking wire, all three SDKs:** follows the major wire release that
+  retires the direct `Deposit` and `Withdraw` and every authority list but
+  the oracle's: proof-wire 17.0.0 (exchange 2.32.0, protocol 20.0,
+  [exchange#1681](https://github.com/Proof-labs/exchange/pull/1681)).
+  - `UpdateAuthoritySet` names only the oracle list: `AuthorityDomain` is
+    `"Oracle"` (TypeScript) and `{"domain": "Oracle"}` (Python). A proposal
+    naming lists 2 to 6 (composite feeder, relayer, custody, market
+    parameters, scheduled operations) no longer encodes, decodes or hashes.
+    In TypeScript, a stored proposal that names one reads with
+    `action: null` and `actionError` set, as any action the wire cannot
+    read.
+  - The authorities read (`queryAuthorities`, Python `authorities()`, Rust
+    `governance_reads::decode_authorities`) returns only the oracle list.
+    The engine's response keeps its six slots, the five retired ones empty
+    from protocol 20; all six are still validated, and the retired ones are
+    dropped. TypeScript and Python `AuthoritiesSnapshot` lose `relayer` and
+    `custody`; Rust `decode_authorities` returns proof-wire's
+    `query_v2::Authorities` instead of `query::AuthoritiesSnapshot`, which is
+    no longer re-exported.
+  - The event oracle source `RelayerAttested` no longer decodes as
+    `QuorumAttested`; only `QuorumAttested` reads.
+  - The `UpdateAuthoritySet` conformance vectors and proposal content-hash
+    goldens name `Oracle` (hash re-pinned to exchange-wire's
+    `admin_proposal_content_hash`).
+
 ### Removed
 
 - **Breaking wire, all three SDKs:** the action bytes 0x05 `Deposit` and 0x06
@@ -171,14 +191,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 or 31`, `by 2026 or 2027`). A second number elsewhere, such as
   `above $100,000 or 25 on Dec. 31?`, is refused as `Or` instead of passing
   with the first condition's label (#583).
-- **Rust core:** signed submissions may be up to 12,276 bytes, the most the
-  gateway's 16 KiB `/exchange` body takes after base64. The old 4,096-byte
-  client limit refused full 100-entry order lists locally (`InvalidInput`)
-  before they reached the gateway.
-- Python order results reject malformed or out-of-range integer attributes,
-  a non-string `unfilled` reason and non-string order lists as
-  `OrderResultUnreadable`, preserving the executed transaction's hash for
-  reconciliation.
 
 ## [17.1.0] — 2026-12-10
 
@@ -3243,7 +3255,8 @@ Initial public release.
 - Wire envelope v2 with the `ProofExchange-v3` signing domain and 32-byte
   `chain_id` binding.
 
-[Unreleased]: https://github.com/Proof-labs/trading-sdk/compare/npm-v17.1.0...HEAD
+[Unreleased]: https://github.com/Proof-labs/trading-sdk/compare/npm-v18.0.0...HEAD
+[18.0.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v17.1.0...npm-v18.0.0
 [17.1.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v17.0.0...npm-v17.1.0
 [13.2.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v13.1.0...npm-v13.2.0
 [13.1.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v13.0.0...npm-v13.1.0
