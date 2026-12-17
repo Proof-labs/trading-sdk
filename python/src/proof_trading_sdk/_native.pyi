@@ -65,6 +65,12 @@ def registered_public_key(scheme: int, seed: bytes) -> bytes:
     (0x01 Ed25519, 0x02 ML-DSA-65)."""
     ...
 
+def registered_address(scheme: int, public_key: bytes) -> bytes:
+    """The 20-byte address a registered ``public_key`` signs for:
+    ``scheme || keccak256(scheme || key)[..19]``. Every later action of the
+    key names this address."""
+    ...
+
 def sign_and_encode_registered(
     chain_id: bytes,
     action_type: int,

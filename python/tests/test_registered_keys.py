@@ -18,9 +18,14 @@ def test_register_key_signed_by_the_key(scheme, key_len, sig_len):
     tx = pts.sign_and_encode_registered(UNBOUND, action_type, payload, 5, scheme, seed)
     decoded = pts.decode_tx(tx)
     assert decoded["version"] == 3
-    assert decoded["address"][0] == scheme
+    assert decoded["address"] == pts.registered_address(scheme, key)
     assert len(decoded["signature"]) == sig_len
     assert decoded["payload"] == payload
+
+
+def test_registered_address_refuses_a_key_of_the_wrong_length():
+    with pytest.raises(ValueError):
+        pts.registered_address(1, bytes(31))
 
 
 def test_unknown_scheme_is_refused():
