@@ -905,11 +905,19 @@ export class ExchangeClient {
     action: Action,
     key: RegisteredKey,
   ): Promise<TxResult> {
+    // Freeze caller-owned inputs before any await, as `signTx` does.
+    const snapshot = cloneSigningInput(
+      action,
+      action.type === "PlaceOrder" ||
+        action.type === "MarketOrder" ||
+        action.type === "PlaceOrders",
+    );
+    const signingKey = { scheme: key.scheme, seed: key.seed.slice() };
     const [chainId] = await Promise.all([this.resolveChainId(), initWasm()]);
     const seq = this.nextTimestampNonce();
     return this.submitSignedTx(
-      signAndEncodeRegistered(chainId, action, seq, key),
-      { action },
+      signAndEncodeRegistered(chainId, snapshot, seq, signingKey),
+      { action: snapshot },
     );
   }
 
