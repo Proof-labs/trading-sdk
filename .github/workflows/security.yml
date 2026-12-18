@@ -1,13 +1,13 @@
 name: security
 
 # Security gate (W22-08). `audit` (dependency advisories) runs on every PR and
-# dev push. `fuzz` is EXPENSIVE (it compiles cargo-fuzz + LibFuzzer and soaks
+# push to main. `fuzz` is EXPENSIVE (it compiles cargo-fuzz + LibFuzzer and soaks
 # the decoders), so it is kept OUT of per-PR CI — it runs only on the weekly
 # schedule and on manual `workflow_dispatch`. Per-PR wire coverage comes from
 # the conformance suites in `ci.yml`.
 on:
   push:
-    branches: [dev]
+    branches: [main]
   pull_request:
   schedule:
     - cron: "0 4 * * 1" # Mondays 04:00 UTC — weekly fuzz soak

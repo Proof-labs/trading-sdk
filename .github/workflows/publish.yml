@@ -32,7 +32,7 @@ name: publish
 # `npm-v*` tags can enter, and only for `npm stage publish`. A staged version
 # is not public: a maintainer approves it on npm with their own 2FA, so neither
 # this workflow nor anyone who can push a tag can publish on their own.
-# The optional dev preview publishes a different package, with its own npm
+# The optional preview of main publishes a different package, with its own npm
 # trust for ci.yml in `npm-next`.
 #
 # Required repository secrets (none of these exist yet — see #80):
@@ -67,7 +67,7 @@ permissions:
 
 jobs:
   # Fail closed: refuse to publish a commit that never went green. ci.yml runs on
-  # pushes to dev and main and on pull requests, but NOT on tags, so there is no
+  # pushes to main and on pull requests, but NOT on tags, so there is no
   # run attached to the tag ref itself — this looks up runs for the tagged
   # COMMIT. A tag placed on an untested commit stops here, before any registry
   # is touched.
@@ -90,7 +90,8 @@ jobs:
           fi
 
           # The preview job can fail or be cancelled after `ci` passes.
-          # Only accept the actual gate job from a completed dev/main push.
+          # Only accept the actual gate job from a completed push to main. `dev`
+          # is main's name before the rename, so a commit tested then still counts.
           runs="$(gh api --paginate "$endpoint&event=push&status=completed&per_page=100" \
             --jq '.workflow_runs[] | select(.head_branch == "dev" or .head_branch == "main") | .id')"
           for run in $runs; do
@@ -102,7 +103,7 @@ jobs:
           done
 
           echo "::error::no passing CI for $GITHUB_SHA ($GITHUB_REF_NAME) — refusing to publish"
-          echo "Tag a commit that has gone green on dev or main, or re-run ci for this commit."
+          echo "Tag a commit that has gone green on main, or re-run ci for this commit."
           exit 1
       - uses: actions/checkout@v4
         with:

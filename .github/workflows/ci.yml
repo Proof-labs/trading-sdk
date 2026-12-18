@@ -1,17 +1,17 @@
 name: ci
 
 # Test gate: runs the per-language suites (including the cross-language
-# conformance vectors) on PRs and dev pushes. Jobs are selected by which paths
+# conformance vectors) on PRs and pushes to main. Jobs are selected by which paths
 # changed — and, crucially, a change to the Rust core that Python imports via
 # PyO3 runs BOTH the Rust job and the downstream Python job. Fuzzing is NOT here
 # (it is expensive); it lives in `security.yml`, gated to the schedule/manual.
 on:
   push:
-    # `main` is here for the release gate, not for its own sake: publish.yml
-    # refuses to publish a tag whose commit has not passed CI, and the
-    # dev -> main promotion creates a merge commit that no
-    # pull-request run covers. Without main, every release tag would be blocked.
-    branches: [dev, main]
+    # The push run is also the release gate: publish.yml refuses to publish a
+    # tag whose commit has not passed CI, and the commit a merge creates on
+    # main is one no pull-request run covers. Without it, every release tag
+    # would be blocked.
+    branches: [main]
   pull_request:
 
 permissions:
@@ -28,7 +28,7 @@ jobs:
     name: detect changes
     runs-on: ubuntu-latest
     outputs:
-      ts: ${{ (steps.filter.outputs.ts == 'false' && vars.NPM_NEXT_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'true') || steps.filter.outputs.ts }}
+      ts: ${{ (steps.filter.outputs.ts == 'false' && vars.NPM_NEXT_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && 'true') || steps.filter.outputs.ts }}
       preview: ${{ steps.filter.outputs.preview }}
       rust: ${{ steps.filter.outputs.rust }}
       python: ${{ steps.filter.outputs.python }}
@@ -220,7 +220,7 @@ jobs:
         id: preview
         if: >-
           needs.changes.outputs.preview == 'true' ||
-          (vars.NPM_NEXT_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev')
+          (vars.NPM_NEXT_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main')
         continue-on-error: ${{ github.event_name == 'push' }}
         env:
           RUN_NUMBER: ${{ github.run_number }}
@@ -251,7 +251,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Pinned so a new clippy lint on `stable` cannot break dev; bump deliberately.
+      # Pinned so a new clippy lint on `stable` cannot break main; bump deliberately.
       - uses: dtolnay/rust-toolchain@1.100.0
         with:
           components: clippy
@@ -368,7 +368,7 @@ jobs:
         run: .github/scripts/verify-ci-gate.sh
 
   # Publish the exact browser-tested tarball. This job runs only for the current
-  # dev tip, once the preview channel has been configured.
+  # main tip, once the preview channel has been configured.
   publish-next:
     name: npm publish next
     needs: [ci-ok, ts]
@@ -376,14 +376,14 @@ jobs:
       needs.ci-ok.result == 'success' &&
       needs.ts.outputs.preview-artifact != '' &&
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/dev' &&
+      github.ref == 'refs/heads/main' &&
       vars.NPM_NEXT_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: npm-next
     continue-on-error: true
     concurrency:
       group: npm-next
-      # An old rerun must not evict a newer pending publish. The dev-tip
+      # An old rerun must not evict a newer pending publish. The main-tip
       # checks skip stale jobs when they reach the front of the queue.
       queue: max
     permissions:
@@ -391,12 +391,12 @@ jobs:
       id-token: write # the OIDC token npm trusts, and provenance
     # Pinned to commits: this job can publish to npm, so a moved tag must not change what runs.
     steps:
-      - name: Check whether this is still the dev tip
+      - name: Check whether this is still the main tip
         id: tip
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq '.object.sha')"
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
           if [[ "$tip" == "$GITHUB_SHA" ]]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
@@ -431,7 +431,7 @@ jobs:
             echo "::error::Unexpected package identity or publish configuration in the tested archive"
             exit 1
           fi
-          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq '.object.sha')"
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
           if [[ "$tip" != "$GITHUB_SHA" ]]; then
             echo "Skipping preview for superseded commit $GITHUB_SHA"
             exit 0
