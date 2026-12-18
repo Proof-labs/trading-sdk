@@ -28,18 +28,16 @@ tracking issue rather than treating this document as completed release evidence.
 - Rust consumers must review receipt fields and non-exhaustive error enums when
   moving to a new core major, even when consuming by git revision.
 
-## Before promotion
+## Before tagging
 
-1. Refresh from dev and classify the complete diff. Set the release heading and
-   planned tag date in the release PR into dev.
+1. Refresh from main and classify the complete diff. Set the release heading and
+   planned tag date in the release PR into main.
 2. Run TypeScript, Python and Rust CI, formatting and security checks. Build the
    npm tarball and Python wheel/sdist; exercise the packaged browser artifact.
    Use the npm version supported by the packaging scripts.
-3. Obtain independent review and merge release preparation into dev.
-4. An authorized maintainer promotes dev to main using a merge commit, following
-   [DEC-25](https://github.com/Proof-labs/ProofOfBrain/blob/dev/delivery/decision-register.md).
-   A previous promotion does not qualify later commits. If the date changes,
-   correct it through dev and promote again; never edit main directly.
+3. Obtain independent review and merge release preparation into main.
+4. A previous release preparation does not qualify later commits. If the date
+   changes, correct it through a new PR into main; never edit main directly.
 5. Verify CI, manifests, dated changelog and compatibility on the exact tag
    commit. Tags and publication require separate authorization.
 
