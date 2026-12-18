@@ -47,19 +47,29 @@ function accounted(
 
 describe("projectWithdrawalHistoryEffects", () => {
   it("counts net plus fee once per leg when companions straddle pages", async () => {
-    const debit = accounted("debit", 10n, eventIdBase + 2n);
-    const refund = accounted("refund", 11n, eventIdBase + 4n);
+    const debit = {
+      ...accounted("debit", 10n, eventIdBase + 2n),
+      eventIndex: 1,
+    };
+    const refund = {
+      ...accounted("refund", 11n, eventIdBase + 4n),
+      eventIndex: 1,
+      txPosition: 3,
+    };
     const request = row("withdraw_requested", 10n, eventIdBase + 1n, {
       owner,
       withdrawal_id: id,
       amount: net,
     });
-    const failure = row("withdrawal_failed", 11n, eventIdBase + 3n, {
-      owner,
-      withdrawal_id: id,
-      amount: net,
-    });
-    const records = [request, debit, failure, refund];
+    const failure = {
+      ...row("withdrawal_failed", 11n, eventIdBase + 3n, {
+        owner,
+        withdrawal_id: id,
+        amount: net,
+      }),
+      txPosition: 3,
+    };
+    const records: AccountEvent[] = [request, debit, failure, refund];
     const client = new ExchangeClient({
       gatewayUrl: "http://gateway",
       httpTransport: async (input) => {
@@ -75,6 +85,7 @@ describe("projectWithdrawalHistoryEffects", () => {
               block_height: Number(event.blockHeight),
               block_time: event.blockTime,
               tx_hash: event.txHash,
+              tx_position: event.txPosition,
               event_index: event.eventIndex,
               payload: event.payload,
             },
@@ -171,6 +182,100 @@ describe("projectWithdrawalHistoryEffects", () => {
       { event: debit, signedDelta: -18_014_398_509_481_992n },
     ]);
   });
+
+  it.each([
+    {
+      source: "different hashes",
+      requestSource: { txHash: "CD".repeat(32) },
+      debitSource: { txHash },
+    },
+    {
+      source: "one hash at different positions",
+      requestSource: { txHash, txPosition: 0 },
+      debitSource: { txHash, txPosition: 1 },
+    },
+    {
+      source: "one hash with a missing position",
+      requestSource: { txHash },
+      debitSource: { txHash, txPosition: 0 },
+    },
+    {
+      source: "different archived transactions",
+      requestSource: { txHash: "height-10-kind-tx-idx-0-event-0" },
+      debitSource: { txHash: "height-10-kind-tx-idx-1-event-1" },
+    },
+    {
+      source: "an archive reference that disagrees with its row",
+      requestSource: { txHash: "height-10-kind-tx-idx-0-event-1" },
+      debitSource: { txHash: "height-10-kind-tx-idx-0-event-1" },
+    },
+    {
+      source: "block-level events without a transaction",
+      requestSource: { txHash: "height-10-kind-block-event-0" },
+      debitSource: { txHash: "height-10-kind-block-event-1" },
+    },
+  ])(
+    "keeps both rows in the same block with $source",
+    ({ requestSource, debitSource }) => {
+      const request = {
+        ...row("withdraw_requested", 10n, 1n, {
+          withdrawal_id: id,
+          amount: net,
+        }),
+        ...requestSource,
+      };
+      const debit = {
+        ...accounted("debit", 10n, 2n),
+        eventIndex: 1,
+        ...debitSource,
+      };
+      const legacyEffect = { event: request, fee: null, signedDelta: null };
+      const exactEffect = {
+        event: debit,
+        signedDelta: -18_014_398_509_481_992n,
+      };
+      expect(
+        projectWithdrawalHistoryEffects(owner, [request, debit]),
+      ).toMatchObject([legacyEffect, exactEffect]);
+      expect(
+        projectWithdrawalHistoryEffects(owner, [debit, request]),
+      ).toMatchObject([exactEffect, legacyEffect]);
+    },
+  );
+
+  it.each([
+    {
+      source: "a repeated hash at the same position",
+      requestSource: { txHash, txPosition: 0 },
+      debitSource: { txHash, txPosition: 0 },
+    },
+    {
+      source: "one archived transaction",
+      requestSource: { txHash: "height-10-kind-tx-idx-0-event-0" },
+      debitSource: { txHash: "height-10-kind-tx-idx-0-event-1" },
+    },
+  ])(
+    "suppresses only the companion from $source",
+    ({ requestSource, debitSource }) => {
+      const request = {
+        ...row("withdraw_requested", 10n, 1n, {
+          withdrawal_id: id,
+          amount: net,
+        }),
+        ...requestSource,
+      };
+      const debit = {
+        ...accounted("debit", 10n, 2n),
+        eventIndex: 1,
+        ...debitSource,
+      };
+      expect(
+        projectWithdrawalHistoryEffects(owner, [debit, request]),
+      ).toMatchObject([
+        { event: debit, signedDelta: -18_014_398_509_481_992n },
+      ]);
+    },
+  );
 
   it.each(["debit", "refund"] as const)(
     "keeps an exact %s without any companion rows",

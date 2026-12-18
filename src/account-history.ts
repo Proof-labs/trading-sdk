@@ -298,20 +298,51 @@ export function decodeFundingPaymentsPage(
 }
 
 const EVENTS = "account events";
-const DIGITS = "(0|[1-9][0-9]{0,18})";
+const DIGITS = "0|[1-9][0-9]{0,18}";
 /** The indexer's synthetic keys for an event with no transaction hash
  * (indexer `TxRef` in `crates/domain/src/keys.rs`). */
 const SYNTHETIC_TX_REF = new RegExp(
-  `^height-${DIGITS}-kind-(block|tx-idx-${DIGITS})-event-${DIGITS}$`,
+  `^height-(?<height>${DIGITS})-kind-(?:block|tx-idx-(?<txIndex>${DIGITS}))-event-(?<eventIndex>${DIGITS})$`,
 );
+const TX_HASH = /^[0-9A-Fa-f]{64}$/;
 
 /** A real hash is uppercased like every SDK transaction hash; a synthetic key
  * stays verbatim, so it still equals the live feed's key. */
 function txRef(value: unknown): string {
   if (typeof value !== "string") invalid(EVENTS, "tx hash");
-  if (/^[0-9A-Fa-f]{64}$/.test(value)) return value.toUpperCase();
+  if (TX_HASH.test(value)) return value.toUpperCase();
   if (!SYNTHETIC_TX_REF.test(value)) invalid(EVENTS, "tx hash");
   return value;
+}
+
+function archivedTxIndex(event: AccountEvent): string | undefined {
+  const source = SYNTHETIC_TX_REF.exec(event.txHash)?.groups;
+  if (
+    source?.height === String(event.blockHeight) &&
+    source.eventIndex === String(event.eventIndex)
+  ) {
+    return source.txIndex;
+  }
+}
+
+/** Match a source transaction, not the row's event index. */
+export function sameAccountEventTransaction(
+  left: AccountEvent,
+  right: AccountEvent,
+): boolean {
+  if (
+    left.blockHeight !== right.blockHeight ||
+    left.txPosition !== right.txPosition
+  )
+    return false;
+  if (TX_HASH.test(left.txHash)) {
+    return (
+      TX_HASH.test(right.txHash) &&
+      left.txHash.toUpperCase() === right.txHash.toUpperCase()
+    );
+  }
+  const leftIndex = archivedTxIndex(left);
+  return leftIndex !== undefined && leftIndex === archivedTxIndex(right);
 }
 
 /** Query parameters for `GET /v1/history/account-events`, in the shape the
