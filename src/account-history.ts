@@ -123,8 +123,12 @@ function count(value: unknown, read: string, field: string): bigint {
   return BigInt(value as number);
 }
 
+/**
+ * A JSON number up to Number.MAX_SAFE_INTEGER, or the indexer's canonical
+ * decimal string above it, up to I64_MAX; a string inside the safe range is
+ * refused.
+ */
 function accountEventId(value: unknown): bigint {
-  // The indexer switches to a decimal string above Number.MAX_SAFE_INTEGER.
   if (typeof value !== "string") return count(value, EVENTS, "event id");
   if (/^[1-9][0-9]{0,18}$/.test(value)) {
     const id = BigInt(value);
