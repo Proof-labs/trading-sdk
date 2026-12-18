@@ -1,7 +1,6 @@
 import type { AccountEvent } from "./account-history.js";
 import { historyOwner } from "./history.js";
-
-const U64_MAX = (1n << 64n) - 1n;
+import { U64_MAX } from "./read-values.js";
 
 export interface WithdrawalHistoryEffect {
   event: AccountEvent;
