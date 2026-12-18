@@ -1,4 +1,7 @@
-import type { AccountEvent } from "./account-history.js";
+import {
+  sameAccountEventTransaction,
+  type AccountEvent,
+} from "./account-history.js";
 import { historyOwner } from "./history.js";
 import { U64_MAX } from "./read-values.js";
 
@@ -35,8 +38,9 @@ function legKey(
  * Pass the combined rows of the history window, not each page separately:
  * a request or failure and its accounting row can straddle a page boundary.
  *
- * Accounting rows replace matching legacy rows from the same block. Unmatched
- * legacy requests and failures retain their principal, with no exact delta.
+ * Accounting rows replace matching legacy rows from the same transaction.
+ * Unmatched legacy requests and failures retain their principal without an
+ * exact delta.
  * Duplicate withdrawal rows or conflicting accounting amounts throw.
  * Confirmations and unrelated events do not produce a withdrawal effect.
  * Results keep the input order of the retained rows. This does not fetch
@@ -138,7 +142,8 @@ export function projectWithdrawalHistoryEffects(
     )
       throw new Error("Withdrawal history debit and refund mismatch");
     const exact = accounted.get(legKey(effect.withdrawalId, effect.leg));
-    if (exact?.event.blockHeight !== effect.event.blockHeight) return true;
+    if (!exact || !sameAccountEventTransaction(exact.event, effect.event))
+      return true;
     if (exact.amount !== effect.amount)
       throw new Error("Withdrawal history companion amount mismatch");
     return false;
