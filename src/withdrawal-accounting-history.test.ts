@@ -270,6 +270,25 @@ describe("projectWithdrawalHistoryEffects", () => {
     },
   );
 
+  it("rejects a legacy request and a legacy failure with different amounts regardless of input order", () => {
+    const request = row("withdraw_requested", 10n, 1n, {
+      withdrawal_id: id,
+      amount: "500",
+    });
+    const failure = row("withdrawal_failed", 11n, 2n, {
+      withdrawal_id: id,
+      amount: "8",
+    });
+    for (const events of [
+      [request, failure],
+      [failure, request],
+    ]) {
+      expect(() => projectWithdrawalHistoryEffects(owner, events)).toThrow(
+        "Withdrawal history debit and refund mismatch",
+      );
+    }
+  });
+
   it("keeps a zero fee exact when only one leg is available", () => {
     const event = accounted("debit", 10n, 1n);
     event.payload = { ...event.payload, fee_micro_usdc: "0" };
