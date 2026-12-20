@@ -791,6 +791,13 @@ three matching votes from a roster of four bridge operators. The engine requires
 at least three matching votes, or the active operator receipt registry's
 threshold if that is higher (DEC-325).
 
+On deployments with the funded Paid vote update, a `RecordWithdrawalSettlement`
+vote that conflicts with the same operator's live vote returns
+`BridgeVoteInvalid` (146), as does a retry of the same evidence with the same
+or an older signing time. The execution log distinguishes `ConflictingEvidence`
+from `DuplicateOperator`. Use the code to classify the refusal and the log
+for diagnostics.
+
 The planned refund paths require different finalized Solana evidence:
 
 - An admitted withdrawal requires a finalized `Cancelled` withdrawal record.
