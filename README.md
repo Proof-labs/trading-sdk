@@ -791,12 +791,15 @@ three matching votes from a roster of four bridge operators. The engine requires
 at least three matching votes, or the active operator receipt registry's
 threshold if that is higher (DEC-325).
 
-On deployments with the funded Paid vote update, Proof checks an otherwise
-valid `RecordWithdrawalSettlement` vote against the operator's live vote in
-the current registry epoch. Different evidence yields `ConflictingEvidence`
-in the execution log. The same evidence with the same or an older signing
-time yields `DuplicateOperator`. Both use `BridgeVoteInvalid` (146). Use the
-code to classify the refusal and the log for diagnostics.
+Rely on the refusal behavior below only after verifying that the active
+engine build includes the [Exchange implementation for funded Paid votes](https://github.com/Proof-labs/exchange/commit/4e82b302e17e7599f58613cefce65abbdc915a6c).
+
+Proof checks an otherwise valid `RecordWithdrawalSettlement` Paid vote against
+the operator's live vote in the current registry epoch. Different evidence
+yields `ConflictingEvidence` in the execution log. The same evidence with
+the same or an older signing time yields `DuplicateOperator`. Both use
+`BridgeVoteInvalid` (146). Use the code to classify the refusal and the log
+for diagnostics.
 
 The planned refund paths require different finalized Solana evidence:
 
