@@ -1570,6 +1570,14 @@ class EmergencyAdminAction(Action):
         return {"signer": self.signer, "action": self.action}
 
 
+def _require_supported_policy(action_type: int, fields: dict[str, Any]) -> None:
+    if action_type not in (ActionType.ProposeAdminAction, ActionType.ApproveAdminAction):
+        return
+    policy = fields.get("action")
+    if isinstance(policy, dict) and "SetFundedWithdrawalPolicy" in policy:
+        raise ValueError("unsupported governance action: SetFundedWithdrawalPolicy")
+
+
 def encode_action(action: Action) -> tuple[int, bytes]:
     """Encode *action* to ``(action_type, payload_bytes)`` via the core.
 
@@ -1577,13 +1585,17 @@ def encode_action(action: Action) -> tuple[int, bytes]:
     ``ExchangeClient.sign_and_encode_action`` / ``_native.sign_and_encode``.
     """
     action_type = action.action_type
-    payload = _native.encode_action(action_type, action.fields())
+    fields = action.fields()
+    _require_supported_policy(action_type, fields)
+    payload = _native.encode_action(action_type, fields)
     return action_type, payload
 
 
 def decode_action(action_type: int, payload: bytes) -> dict[str, Any]:
     """Decode payload bytes back into a native field dict via the core."""
-    return _native.decode_action(action_type, payload)
+    fields = _native.decode_action(action_type, payload)
+    _require_supported_policy(action_type, fields)
+    return fields
 
 
 __all__ = [
