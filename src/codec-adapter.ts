@@ -186,16 +186,6 @@ const GOVERNANCE_UNIT_VARIANTS = new Set<string>([
   "PauseBridge",
 ]);
 
-export class UnsupportedGovernanceActionError extends Error {}
-
-function requireSupportedGovernanceKind(kind: string): void {
-  if (kind === "SetFundedWithdrawalPolicy") {
-    throw new UnsupportedGovernanceActionError(
-      `unsupported governance action: ${kind}`,
-    );
-  }
-}
-
 /**
  * Encode a governance `AdminAction` / `EmergencyAction` for
  * `serde_wasm_bindgen`: an externally-tagged enum whose struct variants are
@@ -206,7 +196,6 @@ function requireSupportedGovernanceKind(kind: string): void {
 function governanceActionToWasm(value: unknown): unknown {
   if (value === null || value === undefined) return value;
   const v = value as { kind: string; value?: unknown };
-  requireSupportedGovernanceKind(v.kind);
   // True UNIT variants (no fields at all) serialize as a bare string, matching
   // serde's externally-tagged unit-variant form. This is distinct from
   // fieldless STRUCT variants (`Variant {}`), which
@@ -835,11 +824,15 @@ const BYTE_FIELDS = new Set([
   "deploymentId",
   "chainId",
   "signature",
-  // Funded withdrawal destination and finalized Clock evidence.
+  // Funded withdrawal destination, Clock evidence and governance policy.
   "destination",
   "solanaGenesisHash",
   "finalizedBlockhash",
   "clockDigest",
+  "deployment",
+  "program",
+  "proofGenesis",
+  "solanaGenesis",
   // SetBridgePayoutConfig's two 32-byte Solana addresses.
   "payoutMultisig",
   "opsWallet",
@@ -865,7 +858,6 @@ function governanceActionFromWasm(value: unknown): unknown {
   }
   const obj = value as Record<string, unknown>;
   const kind = Object.keys(obj)[0];
-  requireSupportedGovernanceKind(kind);
   const inner = obj[kind];
   // `Batch` carries a list of nested enum items; mirror the encoder's branch.
   if (Array.isArray(inner)) {

@@ -14,10 +14,7 @@ import type {
   AuthoritiesSnapshot,
   UpgradesInfo,
 } from "./types.js";
-import {
-  adminActionFromWasm,
-  UnsupportedGovernanceActionError,
-} from "./codec-adapter.js";
+import { adminActionFromWasm } from "./codec-adapter.js";
 import {
   INITIAL_FUND_LIMITS,
   INITIAL_TAKEOVER_DISCOUNT_BPS,
@@ -289,6 +286,7 @@ export const ACTION_TAG_BY_KIND: Record<DecodedAdminAction["kind"], number> = {
   SetDepositReceiptLimit: 34,
   SetWithdrawalPolicy: 37,
   SetValidators: 38,
+  SetFundedWithdrawalPolicy: 39,
 };
 
 /** The typed inner operation a proposal carries, decoded as the wire's
@@ -340,9 +338,6 @@ function readAdminAction(
     }
     return { readable: true, action };
   } catch (e) {
-    if (e instanceof UnsupportedGovernanceActionError) {
-      return { readable: false, reason: e.message };
-    }
     throw new Error(
       `governance decode: ${field}: ${e instanceof Error ? e.message : String(e)}`,
     );

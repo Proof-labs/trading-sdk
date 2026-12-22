@@ -1464,6 +1464,30 @@ export interface SetWithdrawalPolicy {
   minWithdrawalMicroUsdc: bigint;
 }
 
+/** Custody identity, debit limits and finalized Clock bounds for funded withdrawals. */
+export interface SetFundedWithdrawalPolicy {
+  /** Bridge deployment bound to the authorized receipt registry (32 bytes). */
+  deployment: Uint8Array;
+  /** Receipt registry epoch authorized to attest to Clock observations. */
+  registryEpoch: bigint;
+  /** Solana custody program public key (32 bytes). */
+  program: Uint8Array;
+  /** Proof genesis fingerprint (32 bytes). */
+  proofGenesis: Uint8Array;
+  /** Genesis hash of the Solana cluster providing Clock observations (32 bytes). */
+  solanaGenesis: Uint8Array;
+  /** Net minimum set by the custody program, in micro-USDC. */
+  bridgeMinimum: bigint;
+  /** Fee and net minimum for new funded debits. */
+  withdrawal: SetWithdrawalPolicy;
+  /** Maximum age of the observation relative to Proof consensus time. */
+  maxAgeSeconds: bigint;
+  /** Maximum lead of the observation relative to Proof consensus time. */
+  maxFutureSkewSeconds: bigint;
+  /** Positive interval added to the observed Solana time to derive the deadline. */
+  admissionBudgetSeconds: bigint;
+}
+
 /** One validator in a `SetValidators`: a registered key address and its
  *  voting power. */
 export interface ValidatorPower {
@@ -1709,6 +1733,7 @@ export type AdminAction =
   | { kind: "SetBridgePayoutConfig"; value: SetBridgePayoutConfig }
   | { kind: "SetDepositReceiptLimit"; value: SetDepositReceiptLimit }
   | { kind: "SetWithdrawalPolicy"; value: SetWithdrawalPolicy }
+  | { kind: "SetFundedWithdrawalPolicy"; value: SetFundedWithdrawalPolicy }
   | { kind: "SetValidators"; value: SetValidators }
   | { kind: "UpdateAuthoritySet"; value: UpdateAuthoritySet }
   | { kind: "ScheduleUpgrade"; value: ScheduleUpgrade }

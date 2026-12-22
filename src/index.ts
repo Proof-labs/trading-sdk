@@ -175,6 +175,7 @@ export {
   type SetBridgePayoutConfig,
   type SetDepositReceiptLimit,
   type SetWithdrawalPolicy,
+  type SetFundedWithdrawalPolicy,
   type BridgePayoutConfig,
   type BridgeStatus,
   type OperatorMember,
