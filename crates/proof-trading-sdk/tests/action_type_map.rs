@@ -25,10 +25,6 @@ const NOT_IN_THE_MAIN_ENTRY: &[(&str, &str)] = &[
         "unsigned, injected by the block proposer",
     ),
     (
-        "RequestFundedWithdrawal",
-        "funded debits are disabled in Exchange dispatch",
-    ),
-    (
         "RecordWithdrawalAdmission",
         "funded admission is not part of the published SDK contract",
     ),

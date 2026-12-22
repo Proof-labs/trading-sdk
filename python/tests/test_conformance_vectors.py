@@ -15,6 +15,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 import proof_trading_sdk as pts
 from proof_trading_sdk import _native
 from proof_trading_sdk.nonce import NonceAllocator
@@ -36,6 +38,12 @@ class TestCodecVectors:
         seen = 0
         for n, c in _cases("codec.ndjson"):
             fields = c["input"]
+            if c["case"].startswith("request_funded_withdrawal/"):
+                with pytest.raises(
+                    ValueError, match="funded withdrawal action is not supported"
+                ):
+                    _native.encode_action(c["action_type"], fields)
+                continue
             if c["case"].startswith("register_key/"):
                 # JSON has no bytes; the key's bytes cross as `bytes`, as the
                 # RegisterKey builder passes them.

@@ -72,6 +72,8 @@ export const ActionType = {
   SubmitOracleObservation: 0x2d,
   /** User requests a USDC withdrawal to a Solana address. */
   WithdrawRequest: 0x08,
+  /** Owner requests a funded withdrawal with finalized Solana Clock evidence. */
+  RequestFundedWithdrawal: 0x3d,
   /** Atomically replace a whole-position stop-loss/take-profit bracket. */
   SetPositionTriggers: 0x25,
   /** Cancel the bracket attached to an exact position generation. */
@@ -410,6 +412,35 @@ export interface WithdrawRequest {
   amount: bigint;
   /** Solana destination public key (Ed25519, 32 bytes). */
   solanaDestination: Uint8Array; // 32 bytes
+}
+
+/** Finalized Solana Clock observation shared by the withdrawal's operators. */
+export interface ClockObservation {
+  chainId: Uint8Array;
+  solanaGenesisHash: Uint8Array;
+  deploymentId: Uint8Array;
+  finalizedBlockhash: Uint8Array;
+  clockDigest: Uint8Array;
+  finalizedSlot: bigint;
+  unixTimestamp: bigint;
+  registryEpoch: bigint;
+}
+
+/** One registry operator's signature over the withdrawal Clock observation. */
+export interface WithdrawalClockShare {
+  signer: Uint8Array;
+  signature: Uint8Array;
+}
+
+/** Owner-signed debit using Clock evidence supplied by the bridge operators. */
+export interface RequestFundedWithdrawal {
+  owner: Address;
+  /** Net withdrawal amount in microUSDC. */
+  amount: bigint;
+  /** Solana owner of the recipient token account. */
+  destination: Uint8Array;
+  observation: ClockObservation;
+  shares: readonly WithdrawalClockShare[];
 }
 
 /**
@@ -1249,6 +1280,7 @@ export type TraderAction =
   | { type: "AtomicBasketOrder"; data: AtomicBasketOrder }
   | { type: "MarketOrder"; data: MarketOrder }
   | { type: "WithdrawRequest"; data: WithdrawRequest }
+  | { type: "RequestFundedWithdrawal"; data: RequestFundedWithdrawal }
   | { type: "ApproveAgent"; data: ApproveAgent }
   | { type: "RevokeAgent"; data: RevokeAgent }
   | { type: "RegisterKey"; data: RegisterKey }
@@ -1430,6 +1462,30 @@ export interface SetWithdrawalPolicy {
   feeMicroUsdc: bigint;
   /** Minimum net withdrawal in micro-USDC; never below `feeMicroUsdc`. */
   minWithdrawalMicroUsdc: bigint;
+}
+
+/** Custody identity, debit limits and finalized Clock bounds for funded withdrawals. */
+export interface SetFundedWithdrawalPolicy {
+  /** Bridge deployment bound to the authorized receipt registry (32 bytes). */
+  deployment: Uint8Array;
+  /** Receipt registry epoch authorized to attest to Clock observations. */
+  registryEpoch: bigint;
+  /** Solana custody program public key (32 bytes). */
+  program: Uint8Array;
+  /** Proof genesis fingerprint (32 bytes). */
+  proofGenesis: Uint8Array;
+  /** Genesis hash of the Solana cluster providing Clock observations (32 bytes). */
+  solanaGenesis: Uint8Array;
+  /** Net minimum set by the custody program, in micro-USDC. */
+  bridgeMinimum: bigint;
+  /** Fee and net minimum for new funded debits. */
+  withdrawal: SetWithdrawalPolicy;
+  /** Maximum age of the observation relative to Proof consensus time. */
+  maxAgeSeconds: bigint;
+  /** Maximum lead of the observation relative to Proof consensus time. */
+  maxFutureSkewSeconds: bigint;
+  /** Positive interval added to the observed Solana time to derive the deadline. */
+  admissionBudgetSeconds: bigint;
 }
 
 /** One validator in a `SetValidators`: a registered key address and its
@@ -1677,6 +1733,7 @@ export type AdminAction =
   | { kind: "SetBridgePayoutConfig"; value: SetBridgePayoutConfig }
   | { kind: "SetDepositReceiptLimit"; value: SetDepositReceiptLimit }
   | { kind: "SetWithdrawalPolicy"; value: SetWithdrawalPolicy }
+  | { kind: "SetFundedWithdrawalPolicy"; value: SetFundedWithdrawalPolicy }
   | { kind: "SetValidators"; value: SetValidators }
   | { kind: "UpdateAuthoritySet"; value: UpdateAuthoritySet }
   | { kind: "ScheduleUpgrade"; value: ScheduleUpgrade }

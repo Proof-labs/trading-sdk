@@ -341,6 +341,32 @@ function toAction(
           solanaDestination: bytes(input.solana_destination),
         },
       };
+    case ActionType.RequestFundedWithdrawal: {
+      const observation = input.observation as Record<string, unknown>;
+      const shares = input.shares as Record<string, unknown>[];
+      return {
+        type: "RequestFundedWithdrawal",
+        data: {
+          owner: bytes(input.owner),
+          amount: big(input.amount),
+          destination: bytes(input.destination),
+          observation: {
+            chainId: bytes(observation.chain_id),
+            solanaGenesisHash: bytes(observation.solana_genesis_hash),
+            deploymentId: bytes(observation.deployment_id),
+            finalizedBlockhash: bytes(observation.finalized_blockhash),
+            clockDigest: bytes(observation.clock_digest),
+            finalizedSlot: big(observation.finalized_slot),
+            unixTimestamp: big(observation.unix_timestamp),
+            registryEpoch: big(observation.registry_epoch),
+          },
+          shares: shares.map((share) => ({
+            signer: bytes(share.signer),
+            signature: bytes(share.signature),
+          })),
+        },
+      };
+    }
     case ActionType.ApproveAgent:
       return {
         type: "ApproveAgent",
