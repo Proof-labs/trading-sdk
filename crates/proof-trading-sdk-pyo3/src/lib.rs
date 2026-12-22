@@ -319,6 +319,7 @@ fn encode_action<'py>(
     action_type: u8,
     fields: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyBytes>> {
+    require_supported_action(action_type)?;
     let mut de = pythonize::Depythonizer::from_object(fields);
     let payload = codec::encode_payload_dyn(action_type, &mut de).map_err(map_err)?;
     core_sdk::ticker::check_payload_tickers(action_type, &payload)
@@ -336,6 +337,7 @@ fn decode_action<'py>(
     action_type: u8,
     payload: &[u8],
 ) -> PyResult<Bound<'py, PyAny>> {
+    require_supported_action(action_type)?;
     let pythonizer = pythonize::Pythonizer::new(py);
     codec::decode_payload_dyn(action_type, payload, pythonizer).map_err(map_err)
 }
@@ -713,12 +715,36 @@ fn admin_proposal_content_hash<'py>(
     Ok(PyBytes::new(py, &hash))
 }
 
-/// Return all action-type name → code mappings from the Rust core.
+fn is_unreleased_funded_action(action_type: u8) -> bool {
+    use codec::ActionType;
+
+    matches!(
+        ActionType::try_from(action_type),
+        Ok(ActionType::RequestFundedWithdrawal
+            | ActionType::RecordWithdrawalAdmission
+            | ActionType::RecordWithdrawalSettlement
+            | ActionType::RecordExcludedWithdrawalRefund)
+    )
+}
+
+fn require_supported_action(action_type: u8) -> PyResult<()> {
+    if is_unreleased_funded_action(action_type) {
+        return Err(PyValueError::new_err(
+            "funded withdrawal action is not supported by this SDK",
+        ));
+    }
+    Ok(())
+}
+
+/// Return the SDK's action-type name → code mappings from the Rust core.
 /// Generated from the codec so bindings never drift.
 #[pyfunction]
 fn get_action_types<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
     let list = PyList::empty(py);
     for (name, code) in codec::get_action_types() {
+        if is_unreleased_funded_action(code) {
+            continue;
+        }
         let d = PyDict::new(py);
         d.set_item("name", name)?;
         d.set_item("code", code)?;

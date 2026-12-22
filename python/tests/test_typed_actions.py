@@ -19,6 +19,32 @@ from proof_trading_sdk import actions
 _CODEC = Path(__file__).resolve().parents[2] / "conformance" / "codec.ndjson"
 
 
+@pytest.mark.parametrize(
+    ("name", "tag"),
+    [
+        ("RecordWithdrawalSettlement", 0x3A),
+        ("RecordExcludedWithdrawalRefund", 0x3B),
+        ("RecordWithdrawalAdmission", 0x3C),
+        ("RequestFundedWithdrawal", 0x3D),
+    ],
+)
+def test_unreleased_funded_actions_stay_out_of_the_public_codec(name, tag):
+    assert not hasattr(actions.ActionType, name)
+    with pytest.raises(ValueError, match="funded withdrawal action is not supported"):
+        actions.encode_action(actions.RawAction(tag, {}))
+    with pytest.raises(ValueError, match="funded withdrawal action is not supported"):
+        actions.decode_action(tag, b"\x90")
+
+
+def test_funded_policy_is_not_a_supported_governance_action():
+    action = actions.RawAction(
+        actions.ActionType.ProposeAdminAction,
+        {"action": {"SetFundedWithdrawalPolicy": {}}},
+    )
+    with pytest.raises(ValueError, match="unsupported governance action: SetFundedWithdrawalPolicy"):
+        actions.encode_action(action)
+
+
 def _vector(case: str) -> dict:
     for line in _CODEC.read_text().splitlines():
         if line.strip():

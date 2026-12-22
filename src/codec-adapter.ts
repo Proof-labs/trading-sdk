@@ -186,6 +186,12 @@ const GOVERNANCE_UNIT_VARIANTS = new Set<string>([
   "PauseBridge",
 ]);
 
+function requireSupportedGovernanceKind(kind: string): void {
+  if (kind === "SetFundedWithdrawalPolicy") {
+    throw new Error(`unsupported governance action: ${kind}`);
+  }
+}
+
 /**
  * Encode a governance `AdminAction` / `EmergencyAction` for
  * `serde_wasm_bindgen`: an externally-tagged enum whose struct variants are
@@ -196,6 +202,7 @@ const GOVERNANCE_UNIT_VARIANTS = new Set<string>([
 function governanceActionToWasm(value: unknown): unknown {
   if (value === null || value === undefined) return value;
   const v = value as { kind: string; value?: unknown };
+  requireSupportedGovernanceKind(v.kind);
   // True UNIT variants (no fields at all) serialize as a bare string, matching
   // serde's externally-tagged unit-variant form. This is distinct from
   // fieldless STRUCT variants (`Variant {}`), which
@@ -849,6 +856,7 @@ function governanceActionFromWasm(value: unknown): unknown {
   }
   const obj = value as Record<string, unknown>;
   const kind = Object.keys(obj)[0];
+  requireSupportedGovernanceKind(kind);
   const inner = obj[kind];
   // `Batch` carries a list of nested enum items; mirror the encoder's branch.
   if (Array.isArray(inner)) {
