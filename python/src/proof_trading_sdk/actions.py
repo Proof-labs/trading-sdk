@@ -20,6 +20,7 @@ a decoded action is currently admissible.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, is_dataclass
 from enum import StrEnum
 from operator import index as integer_index
@@ -1574,7 +1575,7 @@ def _require_supported_policy(action_type: int, fields: dict[str, Any]) -> None:
     if action_type not in (ActionType.ProposeAdminAction, ActionType.ApproveAdminAction):
         return
     policy = fields.get("action")
-    if isinstance(policy, dict) and "SetFundedWithdrawalPolicy" in policy:
+    if isinstance(policy, Mapping) and "SetFundedWithdrawalPolicy" in policy:
         raise ValueError("unsupported governance action: SetFundedWithdrawalPolicy")
 
 
