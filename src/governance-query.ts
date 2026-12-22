@@ -14,7 +14,10 @@ import type {
   AuthoritiesSnapshot,
   UpgradesInfo,
 } from "./types.js";
-import { adminActionFromWasm } from "./codec-adapter.js";
+import {
+  adminActionFromWasm,
+  UnsupportedGovernanceActionError,
+} from "./codec-adapter.js";
 import {
   INITIAL_FUND_LIMITS,
   INITIAL_TAKEOVER_DISCOUNT_BPS,
@@ -305,8 +308,8 @@ export function decodeAdminAction(
 
 /** Decode a proposal's action, or `readable: false` when the core cannot read its
  *  layout (an action stored under an earlier wire shape, or a variant this
- *  build's wire does not have). Every check after the core's decode still
- *  throws: a readable action that fails validation is malformed, not old. */
+ *  build does not support). A supported action that fails validation still
+ *  throws: it is malformed, not unreadable. */
 function readAdminAction(
   value: unknown,
   field: string,
@@ -337,6 +340,9 @@ function readAdminAction(
     }
     return { readable: true, action };
   } catch (e) {
+    if (e instanceof UnsupportedGovernanceActionError) {
+      return { readable: false, reason: e.message };
+    }
     throw new Error(
       `governance decode: ${field}: ${e instanceof Error ? e.message : String(e)}`,
     );

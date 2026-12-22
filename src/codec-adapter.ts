@@ -186,9 +186,13 @@ const GOVERNANCE_UNIT_VARIANTS = new Set<string>([
   "PauseBridge",
 ]);
 
+export class UnsupportedGovernanceActionError extends Error {}
+
 function requireSupportedGovernanceKind(kind: string): void {
   if (kind === "SetFundedWithdrawalPolicy") {
-    throw new Error(`unsupported governance action: ${kind}`);
+    throw new UnsupportedGovernanceActionError(
+      `unsupported governance action: ${kind}`,
+    );
   }
 }
 

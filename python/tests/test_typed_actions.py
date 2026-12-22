@@ -12,6 +12,7 @@ import inspect
 import json
 import re
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 from proof_trading_sdk import actions
@@ -36,10 +37,11 @@ def test_unreleased_funded_actions_stay_out_of_the_public_codec(name, tag):
         actions.decode_action(tag, b"\x90")
 
 
-def test_funded_policy_is_not_a_supported_governance_action():
+@pytest.mark.parametrize("mapping", [dict, MappingProxyType])
+def test_funded_policy_is_not_a_supported_governance_action(mapping):
     action = actions.RawAction(
         actions.ActionType.ProposeAdminAction,
-        {"action": {"SetFundedWithdrawalPolicy": {}}},
+        {"action": mapping({"SetFundedWithdrawalPolicy": {}})},
     )
     with pytest.raises(ValueError, match="unsupported governance action: SetFundedWithdrawalPolicy"):
         actions.encode_action(action)
