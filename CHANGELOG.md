@@ -9,6 +9,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **TypeScript:** Sign and submit `RequestFundedWithdrawal` through
+  `ExchangeClient` with finalized Solana Clock evidence supplied by the bridge
+  operators. The target Exchange must enable funded debits.
 - **TypeScript:** `projectWithdrawalHistoryEffects` reports exact debits and
   refunds from saved withdrawal accounting events. Legacy requests and failures
   without a matching accounting event have no exact balance delta.
@@ -40,9 +43,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - **All three SDKs:** pin proof-wire 18.1.0 (exchange 2.35.0, protocol 23.0).
-  Its funded withdrawal actions are switched off on the exchange, so the SDK
-  does not support them yet: Python leaves them out of `ActionType` and refuses
-  to encode or decode them. TypeScript and Python refuse the admin action
+  Python leaves funded withdrawal actions out of `ActionType` and refuses to
+  encode or decode them. TypeScript and Python refuse the admin action
   `SetFundedWithdrawalPolicy`; a TypeScript proposal page still returns such a
   proposal, with `action: null` and the reason in `actionError`.
 - **Breaking (Python):** Bridge reads use the shared Rust decoder. Payout

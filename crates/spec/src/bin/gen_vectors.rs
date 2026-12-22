@@ -915,6 +915,28 @@ fn main() -> Result<(), Box<dyn Error>> {
             json!({ "owner": owner, "amount": 50_000_000u64,
                     "solana_destination": vec![0x44u8; 32] }),
         ),
+        codec_case(
+            "request_funded_withdrawal/clock_shares",
+            proof_trading_sdk::codec::ActionType::RequestFundedWithdrawal as u8,
+            json!({
+                "owner": owner,
+                "amount": 50_000_000u64,
+                "destination": vec![2u8; 32],
+                "observation": {
+                    "chain_id": vec![3u8; 32],
+                    "solana_genesis_hash": vec![4u8; 32],
+                    "deployment_id": vec![5u8; 32],
+                    "finalized_blockhash": vec![6u8; 32],
+                    "clock_digest": vec![7u8; 32],
+                    "finalized_slot": (1u64 << 53) + 1,
+                    "unix_timestamp": 1_798_000_000i64,
+                    "registry_epoch": 4u64
+                },
+                "shares": ([9u8, 10, 11].map(|byte| json!({
+                    "signer": vec![byte; 32], "signature": vec![byte + 10; 64]
+                })))
+            }),
+        ),
         // Agent authorization.
         codec_case(
             "approve_agent/basic",

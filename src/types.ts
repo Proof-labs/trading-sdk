@@ -72,6 +72,8 @@ export const ActionType = {
   SubmitOracleObservation: 0x2d,
   /** User requests a USDC withdrawal to a Solana address. */
   WithdrawRequest: 0x08,
+  /** Owner requests a funded withdrawal with finalized Solana Clock evidence. */
+  RequestFundedWithdrawal: 0x3d,
   /** Atomically replace a whole-position stop-loss/take-profit bracket. */
   SetPositionTriggers: 0x25,
   /** Cancel the bracket attached to an exact position generation. */
@@ -410,6 +412,35 @@ export interface WithdrawRequest {
   amount: bigint;
   /** Solana destination public key (Ed25519, 32 bytes). */
   solanaDestination: Uint8Array; // 32 bytes
+}
+
+/** Finalized Solana Clock observation shared by the withdrawal's operators. */
+export interface ClockObservation {
+  chainId: Uint8Array;
+  solanaGenesisHash: Uint8Array;
+  deploymentId: Uint8Array;
+  finalizedBlockhash: Uint8Array;
+  clockDigest: Uint8Array;
+  finalizedSlot: bigint;
+  unixTimestamp: bigint;
+  registryEpoch: bigint;
+}
+
+/** One registry operator's signature over the withdrawal Clock observation. */
+export interface WithdrawalClockShare {
+  signer: Uint8Array;
+  signature: Uint8Array;
+}
+
+/** Owner-signed debit using Clock evidence supplied by the bridge operators. */
+export interface RequestFundedWithdrawal {
+  owner: Address;
+  /** Net withdrawal amount in microUSDC. */
+  amount: bigint;
+  /** Solana owner of the recipient token account. */
+  destination: Uint8Array;
+  observation: ClockObservation;
+  shares: readonly WithdrawalClockShare[];
 }
 
 /**
@@ -1249,6 +1280,7 @@ export type TraderAction =
   | { type: "AtomicBasketOrder"; data: AtomicBasketOrder }
   | { type: "MarketOrder"; data: MarketOrder }
   | { type: "WithdrawRequest"; data: WithdrawRequest }
+  | { type: "RequestFundedWithdrawal"; data: RequestFundedWithdrawal }
   | { type: "ApproveAgent"; data: ApproveAgent }
   | { type: "RevokeAgent"; data: RevokeAgent }
   | { type: "RegisterKey"; data: RegisterKey }

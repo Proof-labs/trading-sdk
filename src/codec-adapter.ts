@@ -835,6 +835,11 @@ const BYTE_FIELDS = new Set([
   "deploymentId",
   "chainId",
   "signature",
+  // Funded withdrawal destination and finalized Clock evidence.
+  "destination",
+  "solanaGenesisHash",
+  "finalizedBlockhash",
+  "clockDigest",
   // SetBridgePayoutConfig's two 32-byte Solana addresses.
   "payoutMultisig",
   "opsWallet",
