@@ -39,6 +39,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **All three SDKs:** pin proof-wire 18.1.0 (exchange 2.35.0, protocol 23.0).
+  Its funded withdrawal actions are switched off on the exchange, so the SDK
+  does not support them yet: Python leaves them out of `ActionType` and refuses
+  to encode or decode them. TypeScript and Python refuse the admin action
+  `SetFundedWithdrawalPolicy`; a TypeScript proposal page still returns such a
+  proposal, with `action: null` and the reason in `actionError`.
 - **Breaking (Python):** Bridge reads use the shared Rust decoder. Payout
   config returns `None` only for explicit MessagePack nil, not for a missing,
   empty, or non-string `data` value. Invalid Base64 and malformed MessagePack
