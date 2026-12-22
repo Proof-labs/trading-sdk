@@ -24,6 +24,22 @@ const NOT_IN_THE_MAIN_ENTRY: &[(&str, &str)] = &[
         "ExecuteTriggers",
         "unsigned, injected by the block proposer",
     ),
+    (
+        "RequestFundedWithdrawal",
+        "funded debits are disabled in Exchange dispatch",
+    ),
+    (
+        "RecordWithdrawalAdmission",
+        "funded admission is not part of the published SDK contract",
+    ),
+    (
+        "RecordWithdrawalSettlement",
+        "funded settlement is not part of the published SDK contract",
+    ),
+    (
+        "RecordExcludedWithdrawalRefund",
+        "funded refunds are not part of the published SDK contract",
+    ),
 ];
 
 /// Single-order names the TypeScript map keeps beside the core's list action
