@@ -596,6 +596,7 @@ describe("queryBridgePayoutConfig", () => {
 
 describe("queryWithdrawalPolicy", () => {
   it("decodes the default policy DevNet serves", async () => {
+    // The `data` of a DevNet response, base64-decoded.
     serve(
       "83b96d696e5f7769746864726177616c5f6d6963726f5f75736463ce000f4240ae6665655f6d6963726f5f75736463ce000f4240aa69735f64656661756c74c3",
     );
@@ -609,17 +610,17 @@ describe("queryWithdrawalPolicy", () => {
     );
   });
 
-  it("keeps the minimum and the fee apart, exact past 2^53", async () => {
+  it("keeps the minimum and the fee apart, both exact past 2^53", async () => {
     serve(
       wire({
-        min_withdrawal_micro_usdc: 2n ** 53n + 1n,
-        fee_micro_usdc: 2_000_000n,
+        min_withdrawal_micro_usdc: 2n ** 64n - 1n,
+        fee_micro_usdc: 2n ** 53n + 1n,
         is_default: false,
       }),
     );
     expect(await client().queryWithdrawalPolicy()).toEqual({
-      minWithdrawalMicroUsdc: 2n ** 53n + 1n,
-      feeMicroUsdc: 2_000_000n,
+      minWithdrawalMicroUsdc: 2n ** 64n - 1n,
+      feeMicroUsdc: 2n ** 53n + 1n,
       isDefault: false,
     });
   });

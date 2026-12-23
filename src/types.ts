@@ -473,8 +473,10 @@ export interface BridgePayoutConfig {
  *  (`/v2/bridge/withdrawal-policy`). Both amounts are micro-USDC. An account
  *  is debited the requested amount plus the fee. */
 export interface WithdrawalPolicy {
-  /** The smallest amount a request may name, before the fee. A smaller one is
-   *  refused with `WithdrawalBelowMinimum`. Never below `feeMicroUsdc`. */
+  /** A request for less, before the fee, is refused with
+   *  `WithdrawalBelowMinimum`. Never below `feeMicroUsdc`. It can be 0, but a
+   *  request for 0 is always refused. The Solana bridge program enforces
+   *  its own minimum, which this does not report. */
   minWithdrawalMicroUsdc: bigint;
   /** The flat fee debited on top of the requested amount. */
   feeMicroUsdc: bigint;
