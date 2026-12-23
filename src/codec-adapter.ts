@@ -28,6 +28,7 @@ import {
   type EmergencyAction,
   type AgreedDeposit,
   type BridgePayoutConfig,
+  type WithdrawalPolicy,
   type Validator,
   type ParkCause,
   type ParkedDepositPage,
@@ -1425,6 +1426,16 @@ export function bridgePayoutConfigFromWasm(
   return {
     payoutMultisig: bytesOf(c.payout_multisig),
     opsWallet: bytesOf(c.ops_wallet),
+  };
+}
+
+/** The `/v2/bridge/withdrawal-policy` view. */
+export function withdrawalPolicyFromWasm(v: unknown): WithdrawalPolicy {
+  const p = v as WasmRecord;
+  return {
+    minWithdrawalMicroUsdc: p.min_withdrawal_micro_usdc as bigint,
+    feeMicroUsdc: p.fee_micro_usdc as bigint,
+    isDefault: p.is_default as boolean,
   };
 }
 

@@ -173,6 +173,7 @@ export {
   type SetDepositReceiptLimit,
   type SetWithdrawalPolicy,
   type BridgePayoutConfig,
+  type WithdrawalPolicy,
   type BridgeStatus,
   type OperatorMember,
   type OperatorRegistry,

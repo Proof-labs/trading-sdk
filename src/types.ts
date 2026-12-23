@@ -469,6 +469,20 @@ export interface BridgePayoutConfig {
   opsWallet: Uint8Array;
 }
 
+/** The withdrawal policy a `WithdrawRequest` meets
+ *  (`/v2/bridge/withdrawal-policy`). Both amounts are micro-USDC. An account
+ *  is debited the requested amount plus the fee. */
+export interface WithdrawalPolicy {
+  /** The smallest amount a request may name, before the fee. A smaller one is
+   *  refused with `WithdrawalBelowMinimum`. Never below `feeMicroUsdc`. */
+  minWithdrawalMicroUsdc: bigint;
+  /** The flat fee debited on top of the requested amount. */
+  feeMicroUsdc: bigint;
+  /** Governance has stored no policy, so both amounts are the engine's
+   *  default. */
+  isDefault: boolean;
+}
+
 /** One bridge operator: its ed25519 key, the operator's only identity. It
  *  signs the operator's votes, pause votes and payout records. */
 export interface OperatorMember {
