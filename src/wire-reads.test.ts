@@ -594,6 +594,54 @@ describe("queryBridgePayoutConfig", () => {
   });
 });
 
+describe("queryWithdrawalPolicy", () => {
+  it("decodes the default policy DevNet serves", async () => {
+    // The `data` of a DevNet response, base64-decoded.
+    serve(
+      "83b96d696e5f7769746864726177616c5f6d6963726f5f75736463ce000f4240ae6665655f6d6963726f5f75736463ce000f4240aa69735f64656661756c74c3",
+    );
+    expect(await client().queryWithdrawalPolicy()).toEqual({
+      minWithdrawalMicroUsdc: 1_000_000n,
+      feeMicroUsdc: 1_000_000n,
+      isDefault: true,
+    });
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
+      "http://g/v2/bridge/withdrawal-policy",
+    );
+  });
+
+  it("keeps the minimum and the fee apart, both exact past 2^53", async () => {
+    serve(
+      wire({
+        min_withdrawal_micro_usdc: 2n ** 64n - 1n,
+        fee_micro_usdc: 2n ** 53n + 1n,
+        is_default: false,
+      }),
+    );
+    expect(await client().queryWithdrawalPolicy()).toEqual({
+      minWithdrawalMicroUsdc: 2n ** 64n - 1n,
+      feeMicroUsdc: 2n ** 53n + 1n,
+      isDefault: false,
+    });
+  });
+
+  it("refuses a policy without its fee", async () => {
+    serve(wire({ min_withdrawal_micro_usdc: 1_000_000n, is_default: true }));
+    await expect(client().queryWithdrawalPolicy()).rejects.toThrow(
+      "fee_micro_usdc",
+    );
+  });
+
+  it("throws on a node that predates the read", async () => {
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({ error: "not found" }, { status: 404 }),
+    ) as unknown as typeof fetch;
+    await expect(client().queryWithdrawalPolicy()).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+});
+
 describe("queryValidators", () => {
   it("decodes the recorded set", async () => {
     const address = new Uint8Array(20).fill(0xab);

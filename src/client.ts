@@ -91,6 +91,7 @@ import {
   marketConfigFromWasm,
   bridgeStatusFromWasm,
   bridgePayoutConfigFromWasm,
+  withdrawalPolicyFromWasm,
   validatorsFromWasm,
   agreedDepositsFromWasm,
   parkedDepositsFromWasm,
@@ -182,6 +183,7 @@ import type {
   LiquidationConfigInfo,
   BridgeStatus,
   BridgePayoutConfig,
+  WithdrawalPolicy,
   Validator,
   OperatorRegistry,
   ParkedDepositPage,
@@ -2310,6 +2312,15 @@ export class ExchangeClient {
   async queryBridgePayoutConfig(): Promise<BridgePayoutConfig | null> {
     return bridgePayoutConfigFromWasm(
       await this.readBridge("/v2/bridge/payout-config", "BridgePayoutConfig"),
+    );
+  }
+
+  /** The fee and the minimum a withdrawal request meets now: governance's
+   *  policy, or the engine's default while none is stored. A node that
+   *  predates the read answers 404, which throws. */
+  async queryWithdrawalPolicy(): Promise<WithdrawalPolicy> {
+    return withdrawalPolicyFromWasm(
+      await this.readBridge("/v2/bridge/withdrawal-policy", "WithdrawalPolicy"),
     );
   }
 

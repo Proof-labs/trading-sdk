@@ -9,6 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **TypeScript:** `ExchangeClient.queryWithdrawalPolicy()` reads
+  `GET /v2/bridge/withdrawal-policy`, the fee and the minimum a withdrawal
+  request meets (`WithdrawalPolicy`: `minWithdrawalMicroUsdc`, `feeMicroUsdc`,
+  `isDefault`). The fee is debited on top of the requested amount, and the
+  minimum applies to that amount before the fee.
 - **TypeScript:** `projectWithdrawalHistoryEffects` reports exact debits and
   refunds from saved withdrawal accounting events. Legacy requests and failures
   without a matching accounting event have no exact balance delta.
