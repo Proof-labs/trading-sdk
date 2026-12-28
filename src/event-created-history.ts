@@ -16,7 +16,8 @@ export interface EventCreatedRecord {
   /** Absent when the record carries no such text; `""` when the event was
    *  created with an empty one. */
   rules?: string;
-  /** Block time of the creation, epoch milliseconds. */
+  /** Block time of the creation, epoch milliseconds. It equals the event's
+   *  `createdMs`, so together with `eventId` it names one event. */
   blockTimeMs: number;
 }
 
@@ -36,8 +37,13 @@ export interface EventCreatedQueryOptions {
  *
  * One event id can appear more than once: a chain reset reuses ids and history
  * may still hold the earlier chain's records. Match a record to an event by
- * more than its id. A record without a usable id, question or block time is
- * left out. */
+ * `eventId` and by `blockTimeMs`, which equals the event's `createdMs`. A
+ * question can repeat across chains too, so it does not tell them apart.
+ *
+ * A record without a usable id, question or block time is left out, so one bad
+ * record does not fail the read. When a non-empty page has no usable record at
+ * all, the read fails with a `malformed` `GatewayReadError`, as does a page
+ * that is not JSON. */
 export async function queryEventsCreated(
   gatewayUrl: string,
   options: EventCreatedQueryOptions = {},
@@ -73,7 +79,7 @@ export async function queryEventsCreated(
       { method: "GET", signal },
     );
     if (!response.ok) throw new GatewayHttpError(response.status, response);
-    const page: unknown = await response.json();
+    const page = await readJson(response);
     signal?.throwIfAborted();
     if (!isRecord(page) || !Array.isArray(page.admin_events))
       throw new GatewayReadError(
@@ -88,10 +94,16 @@ export async function queryEventsCreated(
         "next_cursor",
         "Invalid admin-events page: next_cursor is not a string",
       );
-    for (const row of page.admin_events) {
-      const record = decodeEventCreated(row);
-      if (record) records.push(record);
-    }
+    const decoded = page.admin_events
+      .map(decodeEventCreated)
+      .filter((record) => record !== null);
+    if (page.admin_events.length > 0 && decoded.length === 0)
+      throw new GatewayReadError(
+        "malformed",
+        "admin_events",
+        "Invalid admin-events page: no usable event_created record",
+      );
+    records.push(...decoded);
     if (next === "") return records;
     if (seen.has(next))
       throw new GatewayReadError(
@@ -101,6 +113,20 @@ export async function queryEventsCreated(
       );
     seen.add(next);
     cursor = next;
+  }
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new GatewayReadError(
+      "malformed",
+      "body",
+      "Invalid admin-events page: not JSON",
+      { cause: error },
+    );
   }
 }
 
