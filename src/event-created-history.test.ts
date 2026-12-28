@@ -110,6 +110,12 @@ describe("queryEventsCreated", () => {
     await expect(
       read(vi.fn(async () => new Response("{}", { status: 502 }))),
     ).rejects.toBeInstanceOf(GatewayHttpError);
+    await expect(
+      read(vi.fn(async () => new Response("<html>"))),
+    ).rejects.toMatchObject({ kind: "malformed", field: "body" });
+    await expect(
+      read(serve({ admin_events: [created("1", {}, "bad")], next_cursor: "" })),
+    ).rejects.toMatchObject({ kind: "malformed", field: "admin_events" });
     await expect(read(serve({ next_cursor: "" }))).rejects.toMatchObject({
       kind: "malformed",
       field: "admin_events",
