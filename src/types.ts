@@ -696,16 +696,17 @@ export interface RetiredTriggerMarketConfig {
 export interface ApproveAgent {
   /** Account address granting the delegation (20 bytes). */
   owner: Address;
-  /** Ed25519 public key of the agent wallet (32 bytes). */
-  agentPubkey: Uint8Array; // 32 bytes
+  /** The agent: its Ed25519 public key (32 bytes), or the address of its
+   *  registered key (20 bytes), which must already be registered. */
+  agentPubkey: Uint8Array;
 }
 
 /** Revoke a previously approved agent wallet. */
 export interface RevokeAgent {
   /** Account address revoking the delegation (20 bytes). */
   owner: Address;
-  /** Ed25519 public key of the agent wallet to revoke (32 bytes). */
-  agentPubkey: Uint8Array; // 32 bytes
+  /** The agent to revoke, named as it was approved. */
+  agentPubkey: Uint8Array;
 }
 
 /** Signature scheme of a registered key. The byte is the first byte of every
@@ -715,6 +716,9 @@ export enum KeyScheme {
   Ed25519 = 0x01,
   /** ML-DSA-65 (FIPS 204): 1,952-byte public key, 3,309-byte signature. */
   MlDsa65 = 0x02,
+  /** FN-DSA-512 (Falcon): 897-byte public key, 666-byte signature. FIPS 206
+   *  is not final, so a later standard may need new keys. DevNet only. */
+  FnDsa512 = 0x03,
 }
 
 /** One validator of the set consensus runs (`GET /v2/validators`). */
@@ -2274,9 +2278,10 @@ export interface AgentApprovedEvent {
   type: "AgentApproved";
   /** Hex-encoded owner address. */
   owner: string;
-  /** Hex-encoded agent address (derived from agentPubkey). */
+  /** Hex-encoded agent address. */
   agent: string;
-  /** Hex-encoded Ed25519 public key of the agent (32 bytes). */
+  /** Hex-encoded Ed25519 public key of the agent (32 bytes); empty for an
+   *  agent named by its registered address. */
   agentPubkey: string;
 }
 
@@ -2285,9 +2290,10 @@ export interface AgentRevokedEvent {
   type: "AgentRevoked";
   /** Hex-encoded owner address. */
   owner: string;
-  /** Hex-encoded agent address (derived from agentPubkey). */
+  /** Hex-encoded agent address. */
   agent: string;
-  /** Hex-encoded Ed25519 public key of the agent (32 bytes). */
+  /** Hex-encoded Ed25519 public key of the agent (32 bytes); empty for an
+   *  agent named by its registered address. */
   agentPubkey: string;
 }
 

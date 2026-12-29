@@ -33,12 +33,15 @@ export type WebSocketFactory = (
 ) => WebSocketLike;
 
 /** Existing signed account-subscription wire fields. */
-export interface AccountFeedAuth {
-  public_key: string;
+export type AccountFeedAuth = {
   signature: string;
   timestamp_ms: number;
   after_id?: number;
-}
+} & (
+  | { public_key: string; signer?: undefined }
+  /** A registered key signs as its address; the node holds the key. */
+  | { signer: string; public_key?: undefined }
+);
 /** An empty result explicitly selects an unsigned subscription on open gateways. */
 export type AccountAuthProvider = (
   owner: string,

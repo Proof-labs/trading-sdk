@@ -4,7 +4,7 @@ import { getWasm } from "./wasm-loader.js";
 
 /**
  * Keys registered on chain sign version 3 envelopes, which name the key's
- * address instead of carrying the key. Both schemes derive the key from a
+ * address instead of carrying the key. Every scheme derives the key from a
  * 32-byte seed in the Rust core, so these helpers need `await ready()` first.
  */
 
@@ -22,6 +22,14 @@ export function registeredPublicKey(key: RegisteredKey): RegisteredPublicKey {
     scheme: key.scheme,
     bytes: getWasm().registered_public_key(key.scheme, key.seed),
   };
+}
+
+/** Sign `message` as given, for challenges that are not transactions. */
+export function signRegisteredMessage(
+  key: RegisteredKey,
+  message: Uint8Array,
+): Uint8Array {
+  return getWasm().sign_registered_message(key.scheme, key.seed, message);
 }
 
 /** The 20-byte account address of a registered public key:

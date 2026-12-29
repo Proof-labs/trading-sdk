@@ -26,6 +26,17 @@ pub(super) fn message(
     timestamp_ms: u64,
     after_id: i64,
 ) -> PyResult<Vec<u8>> {
+    let owner = core_sdk::crypto::pubkey_to_owner(public_key);
+    owner_message(chain_id, &owner, timestamp_ms, after_id)
+}
+
+/// The challenge for the account at `owner`.
+pub(super) fn owner_message(
+    chain_id: &[u8],
+    owner: &[u8; 20],
+    timestamp_ms: u64,
+    after_id: i64,
+) -> PyResult<Vec<u8>> {
     if chain_id.len() != 32 {
         return Err(PyValueError::new_err("chain_id must be exactly 32 bytes"));
     }
@@ -33,7 +44,6 @@ pub(super) fn message(
     if !(0..=9_007_199_254_740_991).contains(&after_id) {
         return Err(PyValueError::new_err("invalid account auth cursor"));
     }
-    let owner = core_sdk::crypto::pubkey_to_owner(public_key);
     let mut message = b"ProofExchange-account-events-v1".to_vec();
     message.extend_from_slice(chain_id);
     for byte in owner {

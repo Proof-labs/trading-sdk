@@ -62,7 +62,7 @@ def sign_and_encode(
 
 def registered_public_key(scheme: int, seed: bytes) -> bytes:
     """The public key a 32-byte registered-key seed derives under ``scheme``
-    (0x01 Ed25519, 0x02 ML-DSA-65)."""
+    (0x01 Ed25519, 0x02 ML-DSA-65, 0x03 FN-DSA-512)."""
     ...
 
 def registered_address(scheme: int, public_key: bytes) -> bytes:
@@ -70,6 +70,12 @@ def registered_address(scheme: int, public_key: bytes) -> bytes:
     ``scheme || keccak256(scheme || key)[..19]``. Every later action of the
     key names this address."""
     ...
+
+def sign_registered_account_ws_auth(
+    chain_id: bytes, timestamp_ms: int, scheme: int, seed: bytes, after_id: int = 0
+) -> bytes:
+    """Sign the account-stream challenge for a registered key's own account."""
+
 
 def sign_and_encode_registered(
     chain_id: bytes,

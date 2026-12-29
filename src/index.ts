@@ -536,12 +536,14 @@ export {
   generateRegisteredKey,
   registeredPublicKey,
   registeredAddress,
+  signRegisteredMessage,
 } from "./registered-keys.js";
 
 // Crypto
 export {
   generateKeypair,
   getPublicKey,
+  agentAddress,
   pubkeyToOwner,
   deriveSubAccount,
   SUB_ACCOUNT_DERIVATION_DOMAIN,

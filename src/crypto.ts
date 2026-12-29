@@ -99,8 +99,22 @@ export function getPublicKey(privateKey: Uint8Array): Uint8Array {
  * keccak256(pubkey)[12..32] — matches Rust `pubkey_to_owner`.
  */
 export function pubkeyToOwner(pubkey: Uint8Array): Uint8Array {
+  if (pubkey.length !== 32)
+    throw new Error(
+      `Ed25519 public key must be 32 bytes, got ${pubkey.length}`,
+    );
   const hash = keccak_256(pubkey);
   return hash.slice(12, 32);
+}
+
+/**
+ * The account an `agentPubkey` names: the owner an Ed25519 key derives, or a
+ * registered key's address, which is given as is.
+ */
+export function agentAddress(agentPubkey: Uint8Array): Uint8Array {
+  return agentPubkey.length === 20
+    ? agentPubkey.slice()
+    : pubkeyToOwner(agentPubkey);
 }
 
 /**

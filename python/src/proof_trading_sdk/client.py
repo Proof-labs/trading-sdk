@@ -31,7 +31,11 @@ from proof_trading_sdk._native import (
     pubkey_to_owner,
     reject_floats,
     sign_account_ws_auth,
+    registered_address,
+    registered_public_key,
     sign_and_encode,
+    sign_and_encode_registered,
+    sign_registered_account_ws_auth,
     signing_message,
     account_ws_auth_message,
     encode_signed_tx,
@@ -56,6 +60,7 @@ from proof_trading_sdk.actions import (
     MarketOrder,
     OrderEntry,
     PlaceOrders,
+    RegisterKey,
     SetPositionTriggers,
     TriggerLimb,
     encode_action,
@@ -330,6 +335,14 @@ CloseOutcome = Sent | NothingToClose
 
 # ── Client ───────────────────────────────────────────────────────────────────
 
+@dataclass(frozen=True)
+class _RegisteredKey:
+    scheme: int
+    seed: bytes = field(repr=False)
+    public_key: bytes = field(repr=False)
+    address: bytes
+
+
 class ExchangeClient:
     """Native Python HTTP client for the Proof Exchange gateway.
 
@@ -395,6 +408,7 @@ class ExchangeClient:
         self._secret_key = secret_key
         self._key_handle = key_handle
         self._external_signer: ExternalSigner | None = None
+        self._registered_key: _RegisteredKey | None = None
         self._signer_revision = 0
         self._signer_lock = threading.RLock()
 
@@ -570,7 +584,34 @@ class ExchangeClient:
             self._signer_revision += 1
             self._secret_key = None
             self._key_handle = None
+            self._registered_key = None
             self._external_signer = snapshot
+
+    def set_registered_key(self, scheme: int, seed: bytes) -> None:
+        """Sign with a registered key (scheme 1 Ed25519, 2 ML-DSA-65, 3 FN-DSA-512)
+        and discard existing keys. Every transaction is then a version 3 envelope
+        from the key's address. Submit :meth:`register_key` first; the key
+        signs other actions from the next block."""
+        public_key = registered_public_key(scheme, seed)
+        key = _RegisteredKey(
+            scheme, bytes(seed), public_key, registered_address(scheme, public_key)
+        )
+        with self._signer_lock:
+            self._signer_revision += 1
+            self._secret_key = None
+            self._key_handle = None
+            self._external_signer = None
+            self._registered_key = key
+
+    def register_key(self) -> dict[str, t.Any]:
+        """Register the key given to :meth:`set_registered_key`."""
+        with self._signer_lock:
+            key, revision = self._registered_key, self._signer_revision
+        if key is None:
+            raise SigningError("no registered key set (call set_registered_key)")
+        return self._submit_with_signer_revision(
+            RegisterKey(scheme=key.scheme, key=key.public_key), revision
+        )
 
     def _check_signer_revision(self, revision: int) -> None:
         with self._signer_lock:
@@ -635,6 +676,7 @@ class ExchangeClient:
                 self._check_signer_revision(expected_revision)
             signer, revision = self._external_signer, self._signer_revision
             key_handle, secret_key = self._key_handle, self._secret_key
+            registered = self._registered_key
             chain_id = self._chain_id
         seq = self._nonce.allocate()
         try:
@@ -652,6 +694,12 @@ class ExchangeClient:
                 message = signing_message(chain_id, action_type, seq, action_payload)
                 signature = self._sign_external(signer, revision, message)
                 return encode_signed_tx(action_type, action_payload, seq, signer.public_key, signature)
+            if registered is not None:
+                result = sign_and_encode_registered(
+                    chain_id, action_type, action_payload, seq, registered.scheme, registered.seed
+                )
+                self._check_signer_revision(revision)
+                return result
             if key_handle is not None:
                 # Hardware-isolated path: the key never enters Python memory.
                 result = key_handle.sign_and_encode(
@@ -1014,6 +1062,8 @@ class ExchangeClient:
         with self._signer_lock:
             if self._external_signer is not None:
                 return pubkey_to_owner(self._external_signer.public_key)
+            if self._registered_key is not None:
+                return self._registered_key.address
             if self._key_handle is not None:
                 return self._key_handle.owner
             if self._secret_key is not None:
@@ -2532,20 +2582,26 @@ class ExchangeClient:
             with self._signer_lock:
                 signer, revision = self._external_signer, self._signer_revision
                 key_handle, secret_key = self._key_handle, self._secret_key
+                registered = self._registered_key
                 chain_id = self._chain_id
                 signer_owner = self._own_owner()
             if owner is not None and canonical_owner(owner) != signer_owner.hex():
                 raise SigningError("account auth owner does not match signer")
             timestamp_ms = time.time_ns() // 1_000_000
-            if signer is not None:
-                public_key = signer.public_key
-                message = account_ws_auth_message(chain_id, public_key, timestamp_ms, after_id)
+            if registered is not None:
+                signed_by = {"signer": registered.address.hex()}
+                signature = sign_registered_account_ws_auth(
+                    chain_id, timestamp_ms, registered.scheme, registered.seed, after_id
+                )
+            elif signer is not None:
+                signed_by = {"public_key": signer.public_key.hex()}
+                message = account_ws_auth_message(chain_id, signer.public_key, timestamp_ms, after_id)
                 signature = self._sign_external(signer, revision, message)
             elif key_handle is not None:
-                public_key = key_handle.public_key
+                signed_by = {"public_key": key_handle.public_key.hex()}
                 signature = key_handle.sign_account_ws_auth(chain_id, timestamp_ms, after_id)
             else:
-                public_key = generate_keypair(secret_key)["public_key"]
+                signed_by = {"public_key": generate_keypair(secret_key)["public_key"].hex()}
                 signature = sign_account_ws_auth(chain_id, timestamp_ms, secret_key, after_id)
             self._check_signer_revision(revision)
         except SigningError:
@@ -2553,7 +2609,7 @@ class ExchangeClient:
         except Exception as err:
             raise SigningError("account-stream authentication signing failed") from err
         return {
-            "public_key": public_key.hex(),
+            **signed_by,
             "signature": signature.hex(),
             "timestamp_ms": timestamp_ms,
             **({"after_id": after_id} if after_id > 0 else {}),
@@ -2582,6 +2638,7 @@ class ExchangeClient:
                 has_signer = (
                     self._secret_key is not None or self._key_handle is not None
                     or self._external_signer is not None
+                    or self._registered_key is not None
                 )
             return self.account_auth(owner) if has_signer else {}
 

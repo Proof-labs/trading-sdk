@@ -1035,7 +1035,7 @@ The signature covers
 `DOMAIN_PREFIX(16B) || chain_id(32B) || action_type(1B) || seq(8B BE) || payload`.
 The 32-byte `chain_id` binding closes the cross-chain replay vector.
 
-A key registered on chain with `RegisterKey` (Ed25519 or ML-DSA-65) signs a
+A key registered on chain with `RegisterKey` (Ed25519, ML-DSA-65 or FN-DSA-512) signs a
 version 3 envelope, which names the key's address instead of carrying the key:
 
 ```
@@ -1044,7 +1044,27 @@ version 3 envelope, which names the key's address instead of carrying the key:
 
 Its signature covers
 `"ProofExchange-v4"(16B) || chain_id(32B) || 3(1B) || action_type(1B) || seq(8B BE) || address(20B) || payload`.
-Sign it with `signAndEncodeRegistered` or `ExchangeClient.submitRegisteredTx`.
+To sign everything with one, make it the client's signer:
+
+```ts
+await client.ready();
+const key = generateRegisteredKey(KeyScheme.MlDsa65); // keep key.seed secret
+client.setRegisteredKey(key);
+await client.submitTx({
+  type: "RegisterKey",
+  data: { key: registeredPublicKey(key) },
+});
+// The key signs any action from the next block; the account is
+// client.getAddressHex(). To approve it as an agent, pass that 20-byte
+// address as `agentPubkey`.
+```
+
+An ML-DSA-65 key signs one order, cancel or amend at a time: the engine refuses
+a longer list or basket with `BatchNotAllowed` (162). To batch, use an FN-DSA-512
+or Ed25519 key, or approve one as the account's agent.
+
+`signAndEncodeRegistered` and `submitRegisteredTx` sign a single transaction
+with a registered key and leave the client's signer alone.
 
 `seq` is a timestamp nonce — a millisecond Unix timestamp chosen by the client.
 The SDK allocates via `max(now_ms, last_nonce + 1)`. The engine validates

@@ -6,6 +6,7 @@
 //! functions with the client's own address, submitted at once.
 
 use proof_trading_sdk::binary::{self, NoOrder};
+use proof_trading_sdk::keys::AgentKey;
 use proof_trading_sdk::types::{
     Action, AmendEntry, AmendOrder, AmendOrders, ApproveAgent, AtomicBasketLeg, AtomicBasketOrder,
     CancelAllOrders, CancelClientOrder, CancelClientOrders, CancelOrder, CancelOrders,
@@ -331,22 +332,22 @@ pub fn cancel_position_triggers(
     })
 }
 
-/// `ApproveAgent`: let the key `agent_public_key` trade for `owner`. An
-/// agent can place and cancel orders but cannot withdraw or move funds.
+/// `ApproveAgent`: let `agent` trade for `owner`. It is an Ed25519 public key,
+/// or the address of a registered key as [`AgentKey::Registered`]. An agent can place and cancel orders but cannot withdraw or move funds.
 #[must_use]
-pub fn approve_agent(owner: Address, agent_public_key: [u8; 32]) -> Action {
+pub fn approve_agent(owner: Address, agent: impl Into<AgentKey>) -> Action {
     Action::ApproveAgent(ApproveAgent {
         owner: owner.to_bytes(),
-        agent_pubkey: agent_public_key,
+        agent_pubkey: agent.into(),
     })
 }
 
 /// `RevokeAgent`: withdraw an approval.
 #[must_use]
-pub fn revoke_agent(owner: Address, agent_public_key: [u8; 32]) -> Action {
+pub fn revoke_agent(owner: Address, agent: impl Into<AgentKey>) -> Action {
     Action::RevokeAgent(RevokeAgent {
         owner: owner.to_bytes(),
-        agent_pubkey: agent_public_key,
+        agent_pubkey: agent.into(),
     })
 }
 
@@ -627,14 +628,20 @@ mod tests {
 
     #[test]
     fn agent_helpers_name_the_agent_key() {
-        let Action::ApproveAgent(a) = on_the_wire(&approve_agent(OWNER, [7; 32])) else {
+        let Action::ApproveAgent(a) = on_the_wire(&approve_agent(OWNER, [7u8; 32])) else {
             panic!()
         };
-        assert_eq!((a.owner, a.agent_pubkey), (OWNER.to_bytes(), [7; 32]));
-        let Action::RevokeAgent(r) = on_the_wire(&revoke_agent(OWNER, [7; 32])) else {
+        assert_eq!(
+            (a.owner, a.agent_pubkey),
+            (OWNER.to_bytes(), [7; 32].into())
+        );
+        let Action::RevokeAgent(r) = on_the_wire(&revoke_agent(OWNER, [7u8; 32])) else {
             panic!()
         };
-        assert_eq!((r.owner, r.agent_pubkey), (OWNER.to_bytes(), [7; 32]));
+        assert_eq!(
+            (r.owner, r.agent_pubkey),
+            (OWNER.to_bytes(), [7; 32].into())
+        );
     }
 
     fn id(n: u32) -> SubAccountId {

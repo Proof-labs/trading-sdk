@@ -214,7 +214,8 @@ export function signEnvelopeFromPayload(
 }
 
 /** A registered key's private half: the 32-byte seed its scheme derives the
- *  key from (the Ed25519 secret key, or the ML-DSA-65 FIPS 204 seed). */
+ *  key from (the Ed25519 secret key, or the ML-DSA-65 or FN-DSA-512 key
+ *  generation seed). */
 export interface RegisteredKey {
   scheme: KeyScheme;
   seed: Uint8Array;
@@ -224,7 +225,8 @@ export interface RegisteredKey {
  * Sign an action with a registered key and encode it as a version 3
  * envelope. `RegisterKey` must be signed by the key it registers; any other
  * action signs from the block after the key registered. ML-DSA-65 signs
- * deterministically, so the same inputs give the same bytes.
+ * deterministically, so the same inputs give the same bytes; FN-DSA-512
+ * signs with fresh randomness, so they do not.
  */
 export function signAndEncodeRegistered(
   chainId: Uint8Array,

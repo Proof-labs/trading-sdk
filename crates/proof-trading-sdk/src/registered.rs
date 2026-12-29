@@ -7,14 +7,20 @@
 //! [`crate::types::RegisterKey`], sent in a version 3 envelope it signs, and
 //! signs other actions from the next block.
 //!
-//! Both schemes derive from a 32-byte seed: the Ed25519 secret key, or the
-//! ML-DSA-65 `xi` of FIPS 204 `KeyGen_internal`. ML-DSA-65 signs with the
-//! deterministic variant and an empty context, which the engine's pure
-//! ML-DSA-65 verifier accepts.
+//! Every scheme derives from a 32-byte seed: the Ed25519 secret key, the
+//! ML-DSA-65 `xi` of FIPS 204 `KeyGen_internal`, or the seed of `fn-dsa`'s
+//! FN-DSA-512 key generation. ML-DSA-65 signs with the deterministic variant
+//! and an empty context, which the engine's pure ML-DSA-65 verifier accepts.
+//! FN-DSA-512 signs with fresh randomness, so no two signatures are alike:
+//! two different ones over the same salted hash would leak the key.
 
 use ed25519_dalek::Signer as _;
+use fn_dsa_kgen::{KeyPairGenerator as _, KeyPairGenerator512, FN_DSA_LOGN_512};
+use fn_dsa_sign::{SigningKey as _, SigningKey512, DOMAIN_NONE, HASH_ID_RAW};
 use ml_dsa::signature::Keypair as _;
 use ml_dsa::MlDsa65;
+use rand_core::{CryptoRng, OsRng, RngCore};
+use zeroize::Zeroizing;
 
 use crate::codec;
 use crate::crypto;
@@ -26,7 +32,71 @@ use crate::types::{Action, ExecError, OwnerAddress};
 pub enum RegisteredKey {
     Ed25519(Box<ed25519_dalek::SigningKey>),
     MlDsa65(Box<ml_dsa::SigningKey<MlDsa65>>),
+    FnDsa512(Box<FnDsa512Key>),
 }
+
+/// An encoded FN-DSA-512 key pair.
+pub struct FnDsa512Key {
+    secret: Zeroizing<Vec<u8>>,
+    public: Vec<u8>,
+}
+
+impl FnDsa512Key {
+    fn from_seed(seed: &[u8; 32]) -> Self {
+        let mut secret = Zeroizing::new(vec![0; fn_dsa_kgen::sign_key_size(FN_DSA_LOGN_512)]);
+        let mut public = vec![0; fn_dsa_kgen::vrfy_key_size(FN_DSA_LOGN_512)];
+        KeyPairGenerator512::default().keygen(
+            FN_DSA_LOGN_512,
+            &mut SeedRng(seed),
+            &mut secret,
+            &mut public,
+        );
+        Self { secret, public }
+    }
+
+    fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, RegisteredSignError> {
+        // `sign` cannot report a failing RNG, so draw its seed first.
+        let mut seed = Zeroizing::new([0u8; 40]);
+        OsRng
+            .try_fill_bytes(seed.as_mut())
+            .map_err(|_| RegisteredSignError::Randomness)?;
+        let mut signature = vec![0; Scheme::FnDsa512.signature_len()];
+        SigningKey512::decode(&self.secret)
+            .and_then(|mut key| {
+                key.sign(
+                    &mut SeedRng(seed.as_ref()),
+                    &DOMAIN_NONE,
+                    &HASH_ID_RAW,
+                    msg,
+                    &mut signature,
+                )
+            })
+            .ok_or(RegisteredSignError::FnDsa)?;
+        Ok(signature)
+    }
+}
+
+/// Hands `fn-dsa` the one seed it asks for: 32 bytes to generate a key, 40 to
+/// sign. Its version is pinned, so a changed length fails the tests.
+struct SeedRng<'a>(&'a [u8]);
+
+impl RngCore for SeedRng<'_> {
+    fn next_u32(&mut self) -> u32 {
+        rand_core::impls::next_u32_via_fill(self)
+    }
+    fn next_u64(&mut self) -> u64 {
+        rand_core::impls::next_u64_via_fill(self)
+    }
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        dest.copy_from_slice(self.0);
+    }
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
+        self.fill_bytes(dest);
+        Ok(())
+    }
+}
+
+impl CryptoRng for SeedRng<'_> {}
 
 impl RegisteredKey {
     /// Derive the key for `scheme` from `seed`.
@@ -36,6 +106,7 @@ impl RegisteredKey {
             Scheme::MlDsa65 => {
                 Self::MlDsa65(Box::new(ml_dsa::SigningKey::from_seed(&(*seed).into())))
             }
+            Scheme::FnDsa512 => Self::FnDsa512(Box::new(FnDsa512Key::from_seed(seed))),
         }
     }
 
@@ -43,6 +114,7 @@ impl RegisteredKey {
         match self {
             Self::Ed25519(_) => Scheme::Ed25519,
             Self::MlDsa65(_) => Scheme::MlDsa65,
+            Self::FnDsa512(_) => Scheme::FnDsa512,
         }
     }
 
@@ -50,6 +122,7 @@ impl RegisteredKey {
         let bytes = match self {
             Self::Ed25519(key) => key.verifying_key().to_bytes().to_vec(),
             Self::MlDsa65(key) => key.verifying_key().encode().to_vec(),
+            Self::FnDsa512(key) => key.public.clone(),
         };
         PublicKey::new(self.scheme(), bytes)
             .unwrap_or_else(|_| unreachable!("a derived key has its scheme's length"))
@@ -70,6 +143,7 @@ impl RegisteredKey {
                 .map_err(|_| RegisteredSignError::MlDsa)?
                 .encode()
                 .to_vec(),
+            Self::FnDsa512(key) => key.sign(msg)?,
         };
         KeySignature::new(self.scheme(), bytes).map_err(RegisteredSignError::Key)
     }
@@ -86,6 +160,11 @@ pub enum RegisteredSignError {
     /// negligibly rare.
     #[display("ML-DSA-65 signing failed")]
     MlDsa,
+    #[display("FN-DSA-512 signing failed")]
+    FnDsa,
+    /// The host has no secure randomness, which FN-DSA-512 signing needs.
+    #[display("no secure randomness to sign with")]
+    Randomness,
 }
 
 impl std::error::Error for RegisteredSignError {}
@@ -169,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn register_key_round_trips_for_both_schemes() {
+    fn register_key_round_trips_for_every_scheme() {
         for scheme in Scheme::ALL {
             let key = RegisteredKey::from_seed(scheme, &[9; 32]);
             let action = register_key_action(&key);
@@ -265,7 +344,22 @@ mod tests {
     }
 
     #[test]
-    fn signing_is_deterministic() {
+    fn fn_dsa_derives_one_key_and_never_repeats_a_signature() {
+        let key = RegisteredKey::from_seed(Scheme::FnDsa512, &[1; 32]);
+        assert_eq!(
+            key.public_key(),
+            RegisteredKey::from_seed(Scheme::FnDsa512, &[1; 32]).public_key()
+        );
+        // Every platform must derive this account from this seed.
+        assert_eq!(
+            hex::encode(key.address().as_bytes()),
+            "03a88413ed0f8d18af06456bae90dc507de8de79"
+        );
+        assert_ne!(key.sign(b"m").unwrap(), key.sign(b"m").unwrap());
+    }
+
+    #[test]
+    fn ml_dsa_signing_is_deterministic() {
         let key = RegisteredKey::from_seed(Scheme::MlDsa65, &[1; 32]);
         let action = register_key_action(&key);
         assert_eq!(

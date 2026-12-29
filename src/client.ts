@@ -108,6 +108,11 @@ import {
   encodeSignedTx,
   rejectFloats,
 } from "./codec.js";
+import {
+  registeredAddress,
+  registeredPublicKey,
+  signRegisteredMessage,
+} from "./registered-keys.js";
 import { decodeAccountState, type AccountState } from "./account-state.js";
 import { decodeFundingInfo, type FundingInfo } from "./funding.js";
 import {
@@ -427,6 +432,8 @@ export class ExchangeClient {
   /** Reconnect recoveries of live `subscribeAccount` calls, closed with the feed. */
   private readonly accountRecoveries = new Set<() => void>();
   private publicKey: Uint8Array | null = null;
+  /** `#`, not `private`, so printing the client does not print the seed. */
+  #registeredKey: RegisteredKey | null = null;
   private address: Uint8Array | null = null;
   private addressHex: string | null = null;
   private lastTimestampNonce = 0n;
@@ -611,6 +618,7 @@ export class ExchangeClient {
   /** Set the private key for signing transactions. */
   setPrivateKey(key: Uint8Array): void {
     this.externalSigner = null;
+    this.#registeredKey = null;
     this.signerRevision++;
     this.privateKey = key;
     this.publicKey = getPublicKey(key);
@@ -624,12 +632,31 @@ export class ExchangeClient {
       throw new Error("External signer public key must be 32 bytes");
     this.signerRevision++;
     this.privateKey = null;
+    this.#registeredKey = null;
     this.externalSigner = {
       publicKey: signer.publicKey.slice(),
       signRaw: signer.signRaw.bind(signer),
     };
     this.publicKey = this.externalSigner.publicKey.slice();
     this.address = pubkeyToOwner(this.publicKey);
+    this.addressHex = ownerToHex(this.address);
+  }
+
+  /**
+   * Sign with a registered key of any `KeyScheme`: every transaction is a
+   * version 3 envelope from the key's address. Submit `RegisterKey` first;
+   * the key signs other actions from the next block. Needs `await ready()`.
+   */
+  setRegisteredKey(key: RegisteredKey): void {
+    // A copy: `slice` on a Node Buffer would share the caller's memory.
+    const own = { scheme: key.scheme, seed: Uint8Array.from(key.seed) };
+    const publicKey = registeredPublicKey(own);
+    this.signerRevision++;
+    this.privateKey = null;
+    this.externalSigner = null;
+    this.#registeredKey = own;
+    this.publicKey = publicKey.bytes;
+    this.address = registeredAddress(publicKey);
     this.addressHex = ownerToHex(this.address);
   }
 
@@ -648,13 +675,14 @@ export class ExchangeClient {
   ): Promise<Uint8Array> {
     opts.signal?.throwIfAborted();
     const signer = this.externalSigner;
+    const registered = this.#registeredKey;
     const key = this.privateKey?.slice();
     const revision = this.signerRevision;
-    if (!signer && !key) throw new Error("No signer set");
-    if (action.type === "RegisterKey") {
+    if (!signer && !registered && !key) throw new Error("No signer set");
+    if (action.type === "RegisterKey" && !registered) {
       // The engine refuses it in a version 2 envelope.
       throw new Error(
-        "RegisterKey must be signed by the key it registers: use submitRegisteredTx or signAndEncodeRegistered",
+        "RegisterKey must be signed by the key it registers: use setRegisteredKey, submitRegisteredTx or signAndEncodeRegistered",
       );
     }
     const floor = opts.minimumNonceExclusive;
@@ -678,6 +706,8 @@ export class ExchangeClient {
     if (revision !== this.signerRevision)
       throw new Error("Signing connection changed");
     const seq = this.nextTimestampNonce(floor);
+    if (registered)
+      return signAndEncodeRegistered(chainId, snapshot, seq, registered);
     if (!signer) return signAndEncode(chainId, snapshot, seq, key!);
     const payload = encodePayloadBytes(snapshot);
     const message = signingMessage(
@@ -714,10 +744,12 @@ export class ExchangeClient {
     if (afterId < 0n || afterId > BigInt(Number.MAX_SAFE_INTEGER))
       throw new Error("Invalid account auth cursor");
     const signer = this.externalSigner;
+    const registered = this.#registeredKey;
     const key = this.privateKey?.slice();
     const publicKey = this.publicKey?.slice();
     const revision = this.signerRevision;
-    if (!publicKey || (!signer && !key)) throw new Error("No signer set");
+    if (!publicKey || (!signer && !registered && !key))
+      throw new Error("No signer set");
     const chainId = await this.resolveChainId();
     if (revision !== this.signerRevision)
       throw new Error("Signing connection changed");
@@ -728,6 +760,14 @@ export class ExchangeClient {
       afterId,
       timestampMs,
     );
+    const cursor = afterId > 0n ? { after_id: Number(afterId) } : {};
+    if (registered)
+      return {
+        signer: ownerHex,
+        signature: bytesToHex(signRegisteredMessage(registered, message)),
+        timestamp_ms: Number(timestampMs),
+        ...cursor,
+      };
     const signature = signer
       ? cloneSigningInput(await signer.signRaw(message.slice()))
       : sign(key!, message);
@@ -743,8 +783,14 @@ export class ExchangeClient {
       public_key: bytesToHex(publicKey),
       signature: bytesToHex(signature),
       timestamp_ms: Number(timestampMs),
-      ...(afterId > 0n ? { after_id: Number(afterId) } : {}),
+      ...cursor,
     };
+  }
+
+  private hasSigner(): boolean {
+    return (
+      (this.privateKey ?? this.externalSigner ?? this.#registeredKey) !== null
+    );
   }
 
   getAddress(): Uint8Array | null {
@@ -912,7 +958,7 @@ export class ExchangeClient {
         action.type === "MarketOrder" ||
         action.type === "PlaceOrders",
     );
-    const signingKey = { scheme: key.scheme, seed: key.seed.slice() };
+    const signingKey = { scheme: key.scheme, seed: Uint8Array.from(key.seed) };
     const [chainId] = await Promise.all([this.resolveChainId(), initWasm()]);
     const seq = this.nextTimestampNonce();
     return this.submitSignedTx(
@@ -3091,7 +3137,7 @@ export class ExchangeClient {
     return new GatewayFeed({
       url: `${base}/ws`,
       accountAuth: async (owner) =>
-        this.privateKey || this.externalSigner ? this.accountAuth(owner) : {},
+        this.hasSigner() ? this.accountAuth(owner) : {},
       headers: this.apiKey ? { "X-Api-Key": this.apiKey } : undefined,
       ...opts,
     });
@@ -3133,9 +3179,7 @@ export class ExchangeClient {
       .toLowerCase();
     if (!owner) throw new Error("No account owner available");
     const auth = async (address: string) =>
-      opts.auth !== false && (this.privateKey || this.externalSigner)
-        ? this.accountAuth(address)
-        : {};
+      opts.auth !== false && this.hasSigner() ? this.accountAuth(address) : {};
     if (opts.recover === false)
       return this.feed().subscribeAccount(owner, onFrame, auth);
     const recovery = recoveringAccountHandler({

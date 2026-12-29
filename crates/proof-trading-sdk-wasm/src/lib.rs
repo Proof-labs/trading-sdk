@@ -408,7 +408,7 @@ fn registered_key(scheme_byte: u8, seed: &[u8]) -> Result<registered::Registered
 }
 
 /// The public key a registered-key `seed` derives under `scheme`
-/// (0x01 Ed25519, 0x02 ML-DSA-65).
+/// (0x01 Ed25519, 0x02 ML-DSA-65, 0x03 FN-DSA-512).
 #[wasm_bindgen]
 pub fn registered_public_key(scheme: u8, seed: &[u8]) -> Result<Vec<u8>, JsError> {
     Ok(registered_key(scheme, seed)?
@@ -495,6 +495,20 @@ pub fn sign_and_encode_registered(
     let cid = arr32(chain_id, "chain_id")?;
     let key = registered_key(scheme, seed)?;
     registered::sign_and_encode_payload(&cid, action_type, payload, seq, &key)
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Sign `message` as given with the registered key `seed` derives under
+/// `scheme`: the account-stream challenge, which is not a transaction.
+#[wasm_bindgen]
+pub fn sign_registered_message(
+    scheme: u8,
+    seed: &[u8],
+    message: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    registered_key(scheme, seed)?
+        .sign(message)
+        .map(|signature| signature.as_bytes().to_vec())
         .map_err(|e| JsError::new(&e.to_string()))
 }
 

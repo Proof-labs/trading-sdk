@@ -254,6 +254,27 @@ fn sign_and_encode_registered<'py>(
     Ok(PyBytes::new(py, &encoded))
 }
 
+/// Sign the gateway's account-stream challenge with a registered key, for
+/// the account at its address.
+#[pyfunction]
+#[pyo3(signature = (chain_id, timestamp_ms, scheme, seed, after_id=0))]
+fn sign_registered_account_ws_auth<'py>(
+    py: Python<'py>,
+    chain_id: &[u8],
+    timestamp_ms: u64,
+    scheme: u8,
+    seed: &[u8],
+    after_id: i64,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let key = registered_key(scheme, seed)?;
+    let message =
+        account_auth::owner_message(chain_id, key.address().as_bytes(), timestamp_ms, after_id)?;
+    let signature = key
+        .sign(&message)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok(PyBytes::new(py, signature.as_bytes()))
+}
+
 /// Sign the gateway's owner-bound account-stream challenge.
 #[pyfunction]
 #[pyo3(signature = (chain_id, timestamp_ms, secret_key, after_id=0))]
@@ -848,6 +869,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(registered_public_key, m)?)?;
     m.add_function(wrap_pyfunction!(registered_address, m)?)?;
     m.add_function(wrap_pyfunction!(sign_and_encode_registered, m)?)?;
+    m.add_function(wrap_pyfunction!(sign_registered_account_ws_auth, m)?)?;
     m.add_function(wrap_pyfunction!(sign_account_ws_auth, m)?)?;
     m.add_function(wrap_pyfunction!(encode_signed_tx, m)?)?;
     m.add_function(wrap_pyfunction!(encode_action, m)?)?;

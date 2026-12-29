@@ -200,6 +200,17 @@ Market-statistics window comparisons use milliseconds; candles preserve nanoseco
 The shared Python parser accepts extended years that TypeScript may reject.
 The parsers intentionally enforce different contracts.
 
+## Registered keys (ML-DSA-65, FN-DSA-512)
+
+```python
+client.set_registered_key(2, seed)  # 32 secret bytes; 1 is Ed25519, 3 FN-DSA-512
+client.register_key()               # once; the key signs from the next block
+client.submit(action)
+```
+
+An ML-DSA-65 key signs one order, cancel or amend at a time; a longer list is
+refused with code 162 (`BatchNotAllowed`).
+
 ## Callback signer
 
 ```python

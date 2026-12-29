@@ -221,6 +221,7 @@ define_error_kinds! {
     159 => EventSettlesByQuorum ~ "ResolveEvent for an event no MarketOracle rule decides. Settle it through the admin quorum's SettleEvent or VoidEvent.",
     160 => KeyNotRegistered ~ "The version 3 envelope names an address with no registered key. Send RegisterKey first; the key can sign from the next block.",
     161 => ValidatorSetRefused ~ "A SetValidators the engine cannot apply: an empty or duplicated set, more than 100 addresses, a power of 0, powers adding up to more than CometBFT accepts, an address with no registered key, a chain with no recorded validator set, or a change still pending. The refusal names which.",
+    162 => BatchNotAllowed ~ "An ML-DSA-65 key signed a batch: a list of more than one order, cancel or amend, or a basket of more than one leg. Send them one at a time, or approve an Ed25519 or FN-DSA-512 agent to batch.",
     255 => InternalError                ~ "Catch-all for unexpected runtime failures (panics caught by the FFI boundary, etc.). Treat as a server bug.",
 }
 
@@ -599,6 +600,9 @@ mod exec_error_meaning_tests {
                 owner: crate::types::OwnerAddress::new([0x02; 20]),
             },
             ExecError::ValidatorSetRefused(crate::types::ValidatorSetRefusal::Empty),
+            ExecError::BatchNotAllowed {
+                scheme: crate::keys::Scheme::MlDsa65,
+            },
         ]
     }
 
@@ -630,7 +634,7 @@ mod exec_error_meaning_tests {
     /// The registered-key codes decode to their own kinds with the wire's
     /// meanings.
     #[test]
-    fn codes_160_and_161_match_the_wire() {
+    fn codes_160_to_162_match_the_wire() {
         let pairs = [
             (
                 ExecError::KeyNotRegistered {
@@ -642,6 +646,12 @@ mod exec_error_meaning_tests {
                 ExecError::ValidatorSetRefused(crate::types::ValidatorSetRefusal::ChangePending),
                 ErrorKind::ValidatorSetRefused,
             ),
+            (
+                ExecError::BatchNotAllowed {
+                    scheme: crate::keys::Scheme::MlDsa65,
+                },
+                ErrorKind::BatchNotAllowed,
+            ),
         ];
         for (e, kind) in pairs {
             assert_eq!(ErrorKind::from_code(e.code()), Some(kind));
@@ -649,6 +659,7 @@ mod exec_error_meaning_tests {
         }
         assert_eq!(ErrorKind::KeyNotRegistered.code(), 160);
         assert_eq!(ErrorKind::ValidatorSetRefused.code(), 161);
+        assert_eq!(ErrorKind::BatchNotAllowed.code(), 162);
     }
 
     /// Each unpriced reason keeps its own code, name and the wire's meaning.
@@ -881,7 +892,7 @@ mod exec_error_meaning_tests {
         let mut codes: Vec<u32> = ERROR_KINDS.iter().map(|kind| kind.code()).collect();
         codes.sort();
         codes.dedup();
-        let expected: Vec<u32> = (1u32..=161)
+        let expected: Vec<u32> = (1u32..=162)
             .filter(|c| !matches!(c, 24 | 25 | 30 | 31 | 36 | 41 | 70 | 76 | 78..=81 | 90 | 91 | 101 | 112 | 113 | 117..=123 | 126..=129 | 152 | 157 | 158))
             .chain(std::iter::once(255))
             .collect();

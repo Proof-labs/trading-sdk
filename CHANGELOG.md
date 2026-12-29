@@ -9,6 +9,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **TypeScript and Python:** `setRegisteredKey(key)` and
+  `set_registered_key(scheme, seed)` make a registered key the client's
+  signer. Every action it submits is a version 3
+  envelope, and `accountAuth` / `account_auth` return `signer` (the key's
+  address) in place of `public_key`. `RegisterKey` can be submitted with it.
+- **All three SDKs:** FN-DSA-512 registered keys, scheme 0x03
+  (`KeyScheme.FnDsa512`): 897-byte key, 666-byte signature. FIPS 206 is not
+  final, so a later standard may need new keys. Signing takes fresh
+  randomness; in WASM, from `crypto.getRandomValues`.
+- **All three SDKs:** `BatchNotAllowed` (162): an ML-DSA-65 key signs one order,
+  cancel or amend at a time.
+- `ApproveAgent` and `RevokeAgent` name an agent by its 32-byte Ed25519 key or
+  the 20-byte address of its registered key; revoke it as it was approved.
+  **TypeScript:** `agentAddress(agentPubkey)` gives the account either names.
+- **Breaking (TypeScript):** `AccountFeedAuth` is a union that carries
+  `public_key` or `signer`. `pubkeyToOwner` throws unless given 32 bytes: use
+  `agentAddress` for an `agentPubkey`.
+- **Breaking (Rust):** `approve_agent` and `revoke_agent` take
+  `impl Into<AgentKey>`, so an untyped array literal needs `u8`. `Scheme`,
+  `RegisteredKey` and `RegisteredSignError` gain FN-DSA-512 variants.
 - **TypeScript:** `queryEventsCreated(gatewayUrl, { signal?, fetch?, maxPages? })`
   reads every indexed `event_created` record: the question, `description` and
   `rules` an event was created with, and its block time. The event reads do not

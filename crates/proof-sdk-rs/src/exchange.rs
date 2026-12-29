@@ -9,6 +9,7 @@ use proof_trading_sdk::gateway::{
     CommittedReceipt, ErrorKind as GatewayErrorKind, MaintenanceMode, PreAdmissionRefusal,
     RetryAfter, SubmissionOutcome, TxHash,
 };
+use proof_trading_sdk::keys::AgentKey;
 use proof_trading_sdk::types::{
     Action, AmendEntry, AtomicBasketLeg, MarketConfig, MarketId, OrderEntry, OrderId, PlaceOrder,
     PositionEpoch, Side, TriggerLimb,
@@ -1084,13 +1085,13 @@ impl ExchangeClient {
         .await
     }
 
-    /// Let `agent_public_key` trade for this account ([`actions::approve_agent`]).
+    /// Let `agent`, an Ed25519 public key or a registered key's address, trade for this account ([`actions::approve_agent`]).
     ///
     /// # Errors
     ///
     /// As [`Self::submit`].
-    pub async fn approve_agent(&self, agent_public_key: [u8; 32]) -> Result<Submitted> {
-        self.submit(&actions::approve_agent(self.address(), agent_public_key))
+    pub async fn approve_agent(&self, agent: impl Into<AgentKey>) -> Result<Submitted> {
+        self.submit(&actions::approve_agent(self.address(), agent))
             .await
     }
 
@@ -1099,8 +1100,8 @@ impl ExchangeClient {
     /// # Errors
     ///
     /// As [`Self::submit`].
-    pub async fn revoke_agent(&self, agent_public_key: [u8; 32]) -> Result<Submitted> {
-        self.submit(&actions::revoke_agent(self.address(), agent_public_key))
+    pub async fn revoke_agent(&self, agent: impl Into<AgentKey>) -> Result<Submitted> {
+        self.submit(&actions::revoke_agent(self.address(), agent))
             .await
     }
 

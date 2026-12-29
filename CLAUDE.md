@@ -107,7 +107,8 @@ internally). See `docs/adr/0001-wasm-core-vs-parallel-types.md`.
   `[version=3, action_type, seq, address(20B), payload, signature]`. Signature covers
   `"ProofExchange-v4"(16B) || chain_id(32B) || 3(1B) || action_type(1B) || seq(8B BE) || address(20B) || payload`.
   The address's first byte is the key's scheme, which sets the signature length:
-  64 bytes for Ed25519 (0x01), 3,309 for ML-DSA-65 (0x02).
+  64 bytes for Ed25519 (0x01), 3,309 for ML-DSA-65 (0x02), 666 for FN-DSA-512
+  (0x03).
 - **Two distinct version numbers — do not conflate them:**
   - The **envelope `version` byte** is the first array element: `2`, or `3` for a
     registered key (from protocol 22.0).

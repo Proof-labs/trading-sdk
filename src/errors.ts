@@ -248,6 +248,8 @@ export enum ExecErrorCode {
   KeyNotRegistered = 160,
   /** A `SetValidators` the engine cannot apply; the log names the refusal. */
   ValidatorSetRefused = 161,
+  /** An ML-DSA-65 key signed more than one order, cancel, amend or leg. */
+  BatchNotAllowed = 162,
   InternalError = 255,
 }
 
@@ -813,6 +815,11 @@ const TABLE: Record<number, ExecErrorInfo> = {
     name: "ValidatorSetRefused",
     description:
       "A SetValidators the engine cannot apply: an empty or duplicated set, more than 100 addresses, a power of 0, powers adding up to more than CometBFT accepts, an address with no registered key, a chain with no recorded validator set, or a change still pending. The refusal names which.",
+  },
+  162: {
+    name: "BatchNotAllowed",
+    description:
+      "An ML-DSA-65 key signed a batch: a list of more than one order, cancel or amend, or a basket of more than one leg. Send them one at a time, or approve an Ed25519 or FN-DSA-512 agent to batch.",
   },
   255: { name: "InternalError", description: "unexpected runtime failure" },
 };

@@ -109,6 +109,11 @@ export interface WasmCore {
     scheme: number,
     seed: Uint8Array,
   ): Uint8Array;
+  sign_registered_message(
+    scheme: number,
+    seed: Uint8Array,
+    message: Uint8Array,
+  ): Uint8Array;
   registered_signing_message(
     chainId: Uint8Array,
     actionType: number,
