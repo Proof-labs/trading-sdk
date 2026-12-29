@@ -11,6 +11,8 @@
  * WASM-vs-vectors differential (`wasm-codec.test.ts`).
  */
 
+import type { WithdrawalProgress } from "./withdrawal-progress.js";
+import { hexAddress } from "./read-values.js";
 import {
   ActionType,
   KeyScheme,
@@ -1425,6 +1427,22 @@ export function bridgePayoutConfigFromWasm(
   return {
     payoutMultisig: bytesOf(c.payout_multisig),
     opsWallet: bytesOf(c.ops_wallet),
+  };
+}
+
+export function withdrawalProgressFromWasm(
+  v: unknown,
+): WithdrawalProgress | null {
+  if (v == null) return null;
+  const progress = v as WasmRecord;
+  return {
+    withdrawalId: progress.withdrawal_id as bigint,
+    owner: hexAddress(bytesToHex(bytesOf(progress.owner))),
+    requestHeight: progress.request_height as bigint,
+    netAmount: progress.net_amount as bigint,
+    status: progress.status as WithdrawalProgress["status"],
+    milestone: progress.milestone as WithdrawalProgress["milestone"],
+    requestDeadline: (progress.request_deadline as bigint | undefined) ?? null,
   };
 }
 

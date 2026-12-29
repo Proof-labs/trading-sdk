@@ -1,5 +1,14 @@
 export { decodeFinalizedReadWitness, verifyWitness } from "./bounded-read.js";
 export {
+  openWithdrawalProgressSession,
+  readWithdrawalProgress,
+  revokeWithdrawalProgressSession,
+  type WithdrawalProgressSigner,
+  type WithdrawalProgressSession,
+  type WithdrawalProgress,
+  type WitnessedWithdrawalProgress,
+} from "./withdrawal-progress.js";
+export {
   decodeInsuranceFundHistory,
   type InsuranceFundHistoryParams,
   type InsuranceFundHistoryPage,

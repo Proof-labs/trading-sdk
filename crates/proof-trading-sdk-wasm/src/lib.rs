@@ -147,6 +147,8 @@ pub enum ReadKind {
     /// The validator set consensus runs, or nil on a chain with no recorded
     /// set (`GET /v2/validators`).
     Validators = 17,
+    /// Owner-scoped withdrawal progress, or nil for a miss.
+    WithdrawalProgress = 18,
 }
 
 /// A version 2 financial read and whether its node reported `fee_override_seq`.
@@ -215,6 +217,14 @@ pub fn decode_read(kind: ReadKind, bytes: &[u8]) -> Result<JsValue, JsError> {
             })
         }
         ReadKind::Validators => decode_as::<Option<Vec<core_sdk::query_v2::Validator>>>(bytes),
+        ReadKind::WithdrawalProgress => {
+            if !matches!(bytes.first(), Some(0xc0 | 0x80..=0x8f | 0xde | 0xdf)) {
+                return Err(JsError::new(
+                    "withdrawal progress must be a MessagePack map or nil",
+                ));
+            }
+            decode_as::<Option<core_sdk::query_v2::WithdrawalProgress>>(bytes)
+        }
         ReadKind::AdminAction => decode_as::<governance::AdminAction>(bytes),
         // Preserve positional bridge reads in WASM. Python requires named maps.
         ReadKind::BridgeStatus => decode_as::<core_sdk::query_v2::BridgeStatus>(bytes),
