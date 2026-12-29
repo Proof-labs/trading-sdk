@@ -9,13 +9,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **TypeScript:** `queryEventsCreated(gatewayUrl, { signal?, fetch?, maxPages? })`
-  reads every indexed `event_created` record: the question, `description` and
-  `rules` an event was created with, and its block time. The event reads do not
-  carry `description` or `rules`.
-- **TypeScript:** `projectWithdrawalHistoryEffects` reports exact debits and
-  refunds from saved withdrawal accounting events. Legacy requests and failures
-  without a matching accounting event have no exact balance delta.
 - **Rust core:** `market_snapshot::decode_snapshot_view` decodes a complete
   `GET /v2/markets-snapshot` body, bound to a chain, into proof-wire's
   `query_v2` view (`market_snapshot::MarketsSnapshotView`). A record that is
@@ -43,12 +36,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **All three SDKs:** pin proof-wire 18.1.0 (exchange 2.35.0, protocol 23.0).
-  Its funded withdrawal actions are switched off on the exchange, so the SDK
-  does not support them yet: Python leaves them out of `ActionType` and refuses
-  to encode or decode them. TypeScript and Python refuse the admin action
-  `SetFundedWithdrawalPolicy`; a TypeScript proposal page still returns such a
-  proposal, with `action: null` and the reason in `actionError`.
 - **Breaking (Python):** Bridge reads use the shared Rust decoder. Payout
   config returns `None` only for explicit MessagePack nil, not for a missing,
   empty, or non-string `data` value. Invalid Base64 and malformed MessagePack
@@ -84,8 +71,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **TypeScript:** `queryHistoryAccountEventsPage` preserves event IDs above
-  `Number.MAX_SAFE_INTEGER` as exact `bigint` values.
 - **Rust core:** signed submissions may be up to 12,276 bytes, the most the
   gateway's 16 KiB `/exchange` body takes after base64. The old 4,096-byte
   client limit refused full 100-entry order lists locally (`InvalidInput`)
@@ -94,6 +79,36 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a non-string `unfilled` reason and non-string order lists as
   `OrderResultUnreadable`, preserving the executed transaction's hash for
   reconciliation.
+
+## [18.1.0] — 2026-12-29
+
+npm only: a MINOR on proof-wire 18.1.0 (exchange 2.35.0, protocol 23.0). Every
+public TypeScript change is an addition, and no existing message changes its
+bytes. The Rust and Python entries above stay under [Unreleased].
+
+### Added
+
+- **TypeScript:** `queryEventsCreated(gatewayUrl, { signal?, fetch?, maxPages? })`
+  reads every indexed `event_created` record: the question, `description` and
+  `rules` an event was created with, and its block time. The event reads do not
+  carry `description` or `rules`.
+- **TypeScript:** `projectWithdrawalHistoryEffects` reports exact debits and
+  refunds from saved withdrawal accounting events. Legacy requests and failures
+  without a matching accounting event have no exact balance delta.
+
+### Changed
+
+- **All three SDKs:** pin proof-wire 18.1.0 (exchange 2.35.0, protocol 23.0).
+  Its funded withdrawal actions are switched off on the exchange, so the SDK
+  does not support them yet: Python leaves them out of `ActionType` and refuses
+  to encode or decode them. TypeScript and Python refuse the admin action
+  `SetFundedWithdrawalPolicy`; a TypeScript proposal page still returns such a
+  proposal, with `action: null` and the reason in `actionError`.
+
+### Fixed
+
+- **TypeScript:** `queryHistoryAccountEventsPage` preserves event IDs above
+  `Number.MAX_SAFE_INTEGER` as exact `bigint` values.
 
 ## [18.0.0] — 2026-12-17
 
@@ -3270,7 +3285,8 @@ Initial public release.
 - Wire envelope v2 with the `ProofExchange-v3` signing domain and 32-byte
   `chain_id` binding.
 
-[Unreleased]: https://github.com/Proof-labs/trading-sdk/compare/npm-v18.0.0...HEAD
+[Unreleased]: https://github.com/Proof-labs/trading-sdk/compare/npm-v18.1.0...HEAD
+[18.1.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v18.0.0...npm-v18.1.0
 [18.0.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v17.1.0...npm-v18.0.0
 [17.1.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v17.0.0...npm-v17.1.0
 [13.2.0]: https://github.com/Proof-labs/trading-sdk/compare/npm-v13.1.0...npm-v13.2.0
