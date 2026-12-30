@@ -14,6 +14,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   request meets (`WithdrawalPolicy`: `minWithdrawalMicroUsdc`, `feeMicroUsdc`,
   `isDefault`). The fee is debited on top of the requested amount, and the
   minimum applies to that amount before the fee.
+- **TypeScript:** `queryEventsCreated(gatewayUrl, { signal?, fetch?, maxPages? })`
+  reads every indexed `event_created` record: the question, `description` and
+  `rules` an event was created with, and its block time. The event reads do not
+  carry `description` or `rules`.
 - **TypeScript:** `projectWithdrawalHistoryEffects` reports exact debits and
   refunds from saved withdrawal accounting events. Legacy requests and failures
   without a matching accounting event have no exact balance delta.

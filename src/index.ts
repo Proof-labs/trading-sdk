@@ -661,6 +661,11 @@ export {
   type OraclePriceHistoryOptions,
 } from "./oracle-price-history.js";
 export {
+  queryEventsCreated,
+  type EventCreatedQueryOptions,
+  type EventCreatedRecord,
+} from "./event-created-history.js";
+export {
   queryEventVoided,
   type EventVoidedQueryOptions,
 } from "./event-voided-history.js";
