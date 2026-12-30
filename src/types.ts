@@ -406,7 +406,8 @@ export interface CreateMarket {
 export interface WithdrawRequest {
   /** Account address requesting the withdrawal (20 bytes). */
   owner: Address;
-  /** Withdrawal amount in microUSDC (6 decimal places). */
+  /** Amount the destination receives, in microUSDC (6 decimal places). The fee
+   *  `queryWithdrawalPolicy()` reports is debited on top. */
   amount: bigint;
   /** Solana destination public key (Ed25519, 32 bytes). */
   solanaDestination: Uint8Array; // 32 bytes
@@ -467,6 +468,24 @@ export interface BridgePayoutConfig {
   payoutMultisig: Uint8Array;
   /** The wallet the vault's rent refunds go to (32 bytes). */
   opsWallet: Uint8Array;
+}
+
+/** The withdrawal policy a `WithdrawRequest` meets
+ *  (`/v2/bridge/withdrawal-policy`). Both amounts are micro-USDC. An account
+ *  is debited the requested amount plus the fee. */
+export interface WithdrawalPolicy {
+  /** A request for less, before the fee, is refused with
+   *  `WithdrawalBelowMinimum`. Never below `feeMicroUsdc`. It can be 0, but a
+   *  request for 0 is always refused. The Solana bridge program has its own
+   *  minimum for the payouts it makes, which this does not report. While that
+   *  one is higher, the engine debits a request between the two and the
+   *  program refuses to queue it. */
+  minWithdrawalMicroUsdc: bigint;
+  /** The flat fee debited on top of the requested amount. */
+  feeMicroUsdc: bigint;
+  /** Governance has stored no policy, so both amounts are the engine's
+   *  default. */
+  isDefault: boolean;
 }
 
 /** One bridge operator: its ed25519 key, the operator's only identity. It

@@ -80,7 +80,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `OrderResultUnreadable`, preserving the executed transaction's hash for
   reconciliation.
 
-## [18.1.0] — 2026-12-29
+## [18.1.0] — 2026-12-30
 
 npm only: a MINOR on proof-wire 18.1.0 (exchange 2.35.0, protocol 23.0). Every
 public TypeScript change is an addition, and no existing message changes its
@@ -88,6 +88,11 @@ bytes. The Rust and Python entries above stay under [Unreleased].
 
 ### Added
 
+- **TypeScript:** `ExchangeClient.queryWithdrawalPolicy()` reads
+  `GET /v2/bridge/withdrawal-policy`, the fee and the minimum a withdrawal
+  request meets (`WithdrawalPolicy`: `minWithdrawalMicroUsdc`, `feeMicroUsdc`,
+  `isDefault`). The fee is debited on top of the requested amount, and the
+  minimum applies to that amount before the fee.
 - **TypeScript:** `queryEventsCreated(gatewayUrl, { signal?, fetch?, maxPages? })`
   reads every indexed `event_created` record: the question, `description` and
   `rules` an event was created with, and its block time. The event reads do not

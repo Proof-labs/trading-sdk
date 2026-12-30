@@ -147,6 +147,9 @@ pub enum ReadKind {
     /// The validator set consensus runs, or nil on a chain with no recorded
     /// set (`GET /v2/validators`).
     Validators = 17,
+    /// The withdrawal policy a `WithdrawRequest` meets
+    /// (`/v2/bridge/withdrawal-policy`).
+    WithdrawalPolicy = 19,
 }
 
 /// A version 2 financial read and whether its node reported `fee_override_seq`.
@@ -226,6 +229,7 @@ pub fn decode_read(kind: ReadKind, bytes: &[u8]) -> Result<JsValue, JsError> {
         ReadKind::BridgePayoutConfig => {
             decode_as::<Option<core_sdk::query_v2::BridgePayoutConfig>>(bytes)
         }
+        ReadKind::WithdrawalPolicy => decode_as::<core_sdk::query_v2::WithdrawalPolicy>(bytes),
         ReadKind::AgreedDeposits => decode_as::<core_sdk::query_v2::QueuedDepositPage>(bytes),
         ReadKind::ParkedDeposits => decode_as::<core_sdk::query_v2::ParkedDepositPage>(bytes),
         ReadKind::AuthorizedAgents => {
